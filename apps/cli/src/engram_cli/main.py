@@ -1,7 +1,9 @@
 """Entry point for the `engram` command."""
 
 import sqlite3
-from collections.abc import Callable
+import tempfile
+import time
+from collections.abc import Callable, Iterator
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -45,14 +47,10 @@ def watch(
     db_path: DbPath = HOME / "engram.db",
     goals: GoalsPath = HOME / "goals.md",
 ) -> None:
-    """Sync now, then whenever the Pond library changes and every EVERY minutes."""
-    library = pond.library_path()
-    if not library.is_dir():
-        typer.echo(f"Nothing to watch: no Pond library at {library}")
-        raise typer.Exit(1)
+    """Sync now, then every EVERY minutes, and at once when the Pond library changes."""
     with closing(db.connect(db_path)) as conn:
         _sync(conn, goals)
-        for _ in watchfiles.watch(library, rust_timeout=every * 60_000, yield_on_timeout=True):
+        for _ in _changes(pond.library_path(), every):
             _sync(conn, goals)
 
 
@@ -111,7 +109,13 @@ def digest(
         return
     path = vault / "digests" / f"{until.date().isoformat()}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(page, encoding="utf-8")
+    # Written beside the page and then moved over it, so a failed write cannot leave half
+    # a page, and a link planted at the page's path is replaced, not written through.
+    with tempfile.NamedTemporaryFile(
+        "w", encoding="utf-8", dir=path.parent, suffix=".tmp", delete=False
+    ) as draft:
+        draft.write(page)
+    Path(draft.name).replace(path)
     typer.echo(f"Wrote {path}")
 
 
@@ -133,6 +137,14 @@ def review(
             remembered = typer.confirm("Did you remember it?")
             next_due = grade(conn, chunk, remembered=remembered, now=datetime.now(UTC))
             typer.echo(f"Next review: {next_due.astimezone():%Y-%m-%d %H:%M}")
+
+
+def _changes(library: Path, minutes: int) -> Iterator[object]:
+    """Yield every `minutes` minutes, and at once when the Pond library changes."""
+    while not library.is_dir():  # no library yet, so there is only the clock to go by
+        time.sleep(minutes * 60)
+        yield None
+    yield from watchfiles.watch(library, rust_timeout=minutes * 60_000, yield_on_timeout=True)
 
 
 def _sync(conn: sqlite3.Connection, goals: Path) -> bool:

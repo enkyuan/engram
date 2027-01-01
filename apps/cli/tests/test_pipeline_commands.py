@@ -1,5 +1,7 @@
+import json
 import sqlite3
 from collections.abc import Iterable, Iterator
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -92,6 +94,26 @@ def test_digest_can_be_written_into_a_vault(db_path: Path, tmp_path: Path) -> No
     [page] = (vault / "digests").glob("*.md")
     assert f"Wrote {page}" in result.output
     assert "### Spaced reviews beat cramming." in page.read_text(encoding="utf-8")
+    assert [path.name for path in (vault / "digests").iterdir()] == [page.name]  # no draft left
+
+
+def test_a_link_planted_where_the_digest_goes_is_replaced_not_followed(
+    db_path: Path, tmp_path: Path
+) -> None:
+    vault, elsewhere = tmp_path / "vault", tmp_path / "elsewhere.txt"
+    elsewhere.write_text("untouched", encoding="utf-8")
+    (vault / "digests").mkdir(parents=True)
+    (vault / "digests" / f"{datetime.now().astimezone().date().isoformat()}.md").symlink_to(
+        elsewhere
+    )
+
+    result = runner.invoke(main.app, ["digest", "--vault", str(vault)])
+
+    [page] = (vault / "digests").glob("*.md")
+    assert result.exit_code == 0, result.output
+    assert not page.is_symlink()
+    assert "### Spaced reviews beat cramming." in page.read_text(encoding="utf-8")
+    assert elsewhere.read_text(encoding="utf-8") == "untouched"
 
 
 def test_review_asks_what_is_due_and_then_schedules_it(db_path: Path) -> None:
@@ -100,17 +122,33 @@ def test_review_asks_what_is_due_and_then_schedules_it(db_path: Path) -> None:
     assert "[1/1] _____ reviews beat cramming." in first.output
     assert "Spaced reviews beat cramming." in first.output
     assert "Next review: " in first.output
+    with closing(sqlite3.connect(db_path)) as conn:
+        [(log,)] = conn.execute("SELECT log FROM reviews")
+    assert json.loads(log)["rating"] == 3  # "y" is stored as remembered
 
     second = runner.invoke(main.app, ["review"])
 
     assert second.output == "Nothing is due.\n"
 
 
-def test_watch_needs_a_pond_library(tmp_path: Path) -> None:
-    result = runner.invoke(main.app, ["watch", "--db", str(tmp_path / "engram.db")])
+def test_watch_without_a_pond_library_still_syncs_on_the_clock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    adapter = OneNote()
+    monkeypatch.setattr(engram_adapters, "ADAPTERS", (adapter,))
+    naps: list[float] = []
 
-    assert result.exit_code == 1
-    assert "Nothing to watch: no Pond library at" in result.output
+    def nap(seconds: float) -> None:
+        naps.append(seconds)
+        if len(naps) == 3:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(main.time, "sleep", nap)
+
+    runner.invoke(main.app, ["watch", "--every", "5", "--db", str(tmp_path / "engram.db")])
+
+    assert naps == [300, 300, 300]
+    assert adapter.fetches == 3
 
 
 def test_watch_syncs_at_the_start_and_after_every_change(
@@ -125,8 +163,8 @@ def test_watch_syncs_at_the_start_and_after_every_change(
 
     def two_changes(path: Path, **_: object) -> Iterator[set]:
         watched.append(path)
-        yield set()
-        yield set()
+        yield {(1, str(path / "items" / "new.info"))}
+        yield {(1, str(path / "items" / "newer.info"))}
 
     monkeypatch.setattr(main.watchfiles, "watch", two_changes)
 
