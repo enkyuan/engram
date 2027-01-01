@@ -2,7 +2,7 @@
 
 The attic for the mind.
 
-engram is a local knowledge store. It pulls what you read and write (bookmarks, notes, documents, transcripts) out of the apps they live in and into one SQLite file on your machine, where it is deduplicated, versioned and searchable.
+engram is a local knowledge store. It pulls what you read and write (bookmarks, notes, documents, transcripts) out of the apps they live in and into one SQLite file on your machine, where it is deduplicated, versioned and searchable. It then cuts each item into chunks tied to your goals, and brings the ones worth remembering back for review on a schedule. Everything runs on your machine: no hosted model reads what you save.
 
 ## Why
 
@@ -13,12 +13,13 @@ Three ideas hold it together:
 - **One shape.** Each source is read by a small adapter that emits the same `Item`: the text, where it came from, and when.
 - **One store.** Items land in a single SQLite database. Seeing the same thing twice in a source gives one item. When content changes, the new text replaces the old and the old version is kept.
 - **Safe to rerun.** Syncing twice changes nothing, so it can run on a schedule.
+- **Keep what matters.** An archive is not memory. Each item is cut into chunks: one idea each, titled by its opening sentence and tied to one of your goals where it fits. Chunks that serve a goal get a question and come back for review just before you would forget them.
 
 ## Status
 
-Early. The store, search and the source adapters below work and are tested. The adapters are tested against sample data shaped like each source's real output, not yet against live accounts.
+Early. Everything below works and is tested, but against sample data and stand-ins: the source adapters have not yet run against live accounts, and the real model has only cut and searched a handful of sample passages.
 
-Planned, in order: chunks tied to your goals; semantic search; digests; spaced-repetition reviews.
+Not built yet: the Research app, lecture and call transcripts, and one vault note per chunk.
 
 ## Quick start
 
@@ -42,7 +43,7 @@ uv run engram --help
 
 ## Usage
 
-Pull from every source that is set up:
+### Sync
 
 ```bash
 uv run engram sync
@@ -52,11 +53,34 @@ uv run engram sync
 pond: 212 new or changed
 safari-tabs: 14 new or changed
 craft: skipped (set ENGRAM_CRAFT_URL)
+chunks: 187 new
+vectors: 187 new
 ```
 
-A source that is not set up is skipped, and the line says what it needs. Syncing again only stores what changed.
+`sync` pulls from every source, cuts new items into chunks, and indexes the chunks for search by meaning. A stage that is not set up is skipped, and the line says what it needs. Syncing again only does what is new.
 
-Search everything you have stored. A result must contain every word of the query:
+Chunking needs your goals, in `~/.engram/goals.md`, one per line. Chunks are tied to these, so write them first.
+
+No step writes text or calls a hosted model. Each item is split where its structure breaks (headings, paragraphs, sentences) into pieces of about a paragraph, with [chonkie](https://github.com/chonkie-inc/chonkie). A static embedding model, [blink-8M](https://github.com/MinishLab/model2vec), then does the rest for each piece:
+
+- **Title:** the piece's opening sentence.
+- **Gist:** the two other sentences closest in meaning to the piece as a whole.
+- **Goal:** the goal the piece is most like, if it is like enough. Otherwise it has none.
+- **Question:** for a piece that serves a goal, its title with the key word blanked out.
+
+The goal match compares words and their meanings, not intent, so a goal works best when it names what you expect to read about: "Get better at databases: Postgres, indexes, replication" catches more than "Get better at databases".
+
+The model is about 30 MB, is downloaded the first time it is needed, and runs on any CPU. An item is cut once, when it is first seen: items under 100 characters (a bare tab title, say) are left as they are, and later edits to an item or to your goals do not change its chunks.
+
+To keep syncing, run `watch`. It syncs when the Pond library changes, and every 30 minutes for the other sources:
+
+```bash
+uv run engram watch
+```
+
+### Search
+
+By word, over everything stored. A result must contain every word of the query:
 
 ```bash
 uv run engram search "spaced repetition"
@@ -66,9 +90,39 @@ uv run engram search "spaced repetition"
 pond	https://x.com/someone/status/1234567890	Spaced repetition works because forgetting is predictable.
 ```
 
-Each result is the source, the URL and the start of the text, separated by tabs.
+By meaning, over chunks:
 
-The database lives at `~/.engram/engram.db`. Set `ENGRAM_DB` or pass `--db` to put it elsewhere.
+```bash
+uv run engram search --meaning "how do I stop forgetting what I read?"
+```
+
+Each result is the source, the URL, and the start of the text or the chunk's title, separated by tabs.
+
+### Digest
+
+The chunks of the last week as one Markdown page, grouped by goal:
+
+```bash
+uv run engram digest
+```
+
+Pass `--days` for another period. Pass `--vault` (or set `ENGRAM_VAULT`) to write the page into `digests/` in an Obsidian vault instead of printing it.
+
+### Review
+
+```bash
+uv run engram review
+```
+
+It asks each question that is due, shows the answer when you press Enter, and asks whether you remembered. Reviews are scheduled with [FSRS](https://github.com/open-spaced-repetition/py-fsrs), aiming for 90% recall.
+
+### Settings
+
+| Variable | Default | What it sets |
+|---|---|---|
+| `ENGRAM_DB` | `~/.engram/engram.db` | The database file (also `--db`) |
+| `ENGRAM_GOALS` | `~/.engram/goals.md` | Your goals (also `--goals`) |
+| `ENGRAM_VAULT` | none | The vault `digest` writes into (also `--vault`) |
 
 ## Sources
 
@@ -130,7 +184,8 @@ apps/
   cli/          the `engram` command
 packages/
   adapters/     one module per source
-  core/         the Item model, dedupe rules and the SQLite store
+  pipeline/     what happens after capture: chunks, vectors, digests, reviews
+  core/         the models, dedupe rules and the SQLite store
 ```
 
 Each member keeps its code in `src/` and its tests in `tests/`.
@@ -145,7 +200,7 @@ This runs everything CI runs: formatting and lint (ruff), types (ty), import bou
 
 The checks enforce a few rules:
 
-- Imports point one way: `engram_cli` → `engram_adapters` → `engram_core`.
+- Imports point one way: `engram_cli` → `engram_adapters` and `engram_pipeline` → `engram_core`. Adapters and the pipeline do not import each other.
 - Python modules are `snake_case`; workspace members are `kebab-case`.
 - Tests live in `tests/` and are named `test_*.py`. Nothing test-shaped goes in `src/`.
 
