@@ -79,7 +79,8 @@ def upsert_items(conn: sqlite3.Connection, items: Iterable[Item]) -> int:
     """Store items in one transaction and return how many were new or changed.
 
     An item whose content is unchanged is skipped, so reruns are free. Changed
-    content replaces the current row and the old version is kept.
+    content replaces the current row, the old version is kept, and the item's chunks
+    are dropped so that it is cut again.
     """
     changed = 0
     with conn:

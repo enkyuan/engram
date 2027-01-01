@@ -79,7 +79,7 @@ FROM chunks
 JOIN items ON items.id = chunks.item_id;
 
 -- Items that have been cut into chunks, including those that yielded none,
--- and the content they had at the time. Each item is cut once.
+-- and the content they had at the time. An item is cut once for each version of its content.
 CREATE TABLE IF NOT EXISTS chunked_items (
     item_id      TEXT PRIMARY KEY REFERENCES items (id),
     content_hash TEXT NOT NULL
@@ -101,3 +101,15 @@ CREATE TABLE IF NOT EXISTS reviews (
     reviewed_at TEXT NOT NULL,
     log         TEXT NOT NULL
 );
+
+-- Chunks describe the text they were cut from. When an item's content changes they are
+-- dropped, with their vectors and review history, and the item waits to be cut again.
+CREATE TRIGGER IF NOT EXISTS items_drop_stale_chunks
+AFTER UPDATE OF content_hash ON items
+BEGIN
+    DELETE FROM reviews WHERE chunk_id IN (SELECT id FROM chunks WHERE item_id = old.id);
+    DELETE FROM cards WHERE chunk_id IN (SELECT id FROM chunks WHERE item_id = old.id);
+    DELETE FROM chunk_vectors WHERE chunk_id IN (SELECT id FROM chunks WHERE item_id = old.id);
+    DELETE FROM chunks WHERE item_id = old.id;
+    DELETE FROM chunked_items WHERE item_id = old.id;
+END;

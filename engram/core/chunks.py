@@ -11,7 +11,7 @@ from engram.core.models import EVERYTHING, Chunk, Item, Scope
 
 
 def unchunked_items(conn: sqlite3.Connection, min_chars: int) -> list[Item]:
-    """Return items never cut into chunks whose text is at least `min_chars` long."""
+    """Return items not cut since their content last changed, at least `min_chars` long."""
     rows = conn.execute(
         """
         SELECT items.* FROM items
