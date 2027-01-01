@@ -39,10 +39,11 @@ _DROP_TEXT_KEYED = (
     f"DELETE FROM chunked_items WHERE item_id IN ({_TEXT_KEYED})",
     f"DELETE FROM item_versions WHERE id IN ({_TEXT_KEYED})",
     "DELETE FROM items WHERE source = 'pond' AND url IS NULL",
+    "PRAGMA user_version = 1",
 )
 
-# Changes to rows already stored, each run once: the database's `user_version` counts
-# how many of these it has had.
+# Changes to rows already stored, each run once and in order. The database's `user_version`
+# counts how many it has had, and each upgrade ends by setting it.
 _UPGRADES = (_DROP_TEXT_KEYED,)
 
 # Scoped queries share these named parameters; see `scope_params`.
@@ -106,10 +107,9 @@ def _upgrade(conn: sqlite3.Connection) -> None:
         # database together never run the same upgrade twice.
         conn.execute("BEGIN IMMEDIATE")
         (done,) = conn.execute("PRAGMA user_version").fetchone()
-        for number, statements in enumerate(_UPGRADES[done:], start=done + 1):
+        for statements in _UPGRADES[done:]:
             for statement in statements:
                 conn.execute(statement)
-            conn.execute(f"PRAGMA user_version = {number}")
 
 
 def upsert_items(conn: sqlite3.Connection, items: Iterable[Item]) -> int:
