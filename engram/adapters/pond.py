@@ -54,6 +54,7 @@ class Pond:
         return Item.capture(
             source=self.source,
             url=_string(info, "url") or None,
+            key=record.parent.name.removesuffix(".info"),
             text=text,
             captured_at=_saved_at(info, record),
             method="folder",

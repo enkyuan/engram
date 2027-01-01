@@ -60,3 +60,22 @@ def test_items_without_a_url_are_identified_by_content() -> None:
     other = Item.capture(source="calls", text="other words", captured_at=NOW, method="whisper")
     assert first.id == again.id
     assert first.id != other.id
+
+
+def test_a_source_key_identifies_an_item_with_no_url_whatever_its_text() -> None:
+    first = Item.capture(source="pond", key="01J", text="x", captured_at=NOW, method="folder")
+    edited = Item.capture(source="pond", key="01J", text="y", captured_at=NOW, method="folder")
+    other = Item.capture(source="pond", key="01K", text="x", captured_at=NOW, method="folder")
+    assert first.id == edited.id
+    assert first.id != other.id
+
+
+def test_a_url_identifies_an_item_before_its_source_key_does() -> None:
+    url = "https://example.com/a"
+    one = Item.capture(
+        source="pond", url=url, key="01J", text="x", captured_at=NOW, method="folder"
+    )
+    two = Item.capture(
+        source="pond", url=url, key="01K", text="x", captured_at=NOW, method="folder"
+    )
+    assert one.id == two.id

@@ -1,6 +1,7 @@
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -173,3 +174,36 @@ def test_reopening_the_database_keeps_its_contents(tmp_path: Path) -> None:
         db.upsert_items(first, [capture("persisted")])
     with closing(db.connect(path)) as second:
         assert len(db.search(second, "persisted")) == 1
+
+
+def test_pond_items_stored_under_their_text_are_removed_once(tmp_path: Path) -> None:
+    """Before Pond's own id identified a save with no URL, its text did."""
+    path = tmp_path / "engram.db"
+    note = Item.capture(source="pond", text="An old note.", captured_at=NOW, method="folder")
+    linked = capture("A bookmark.")
+    call = Item.capture(source="calls", text="A transcript.", captured_at=NOW, method="whisper")
+    with closing(db.connect(path)) as conn:
+        db.upsert_items(conn, [note, linked, call])
+        db.upsert_items(conn, [replace(note, text="An old note, edited.", content_hash="new")])
+        conn.execute(
+            "INSERT INTO chunks (id, item_id, title, gist, created_at) VALUES ('c', ?, '', '', '')",
+            (note.id,),
+        )
+        conn.execute("INSERT INTO chunked_items VALUES (?, ?)", (note.id, note.content_hash))
+        conn.execute("INSERT INTO cards VALUES ('c', '', '')")
+        conn.execute("INSERT INTO reviews VALUES ('c', '', '')")
+        conn.execute("PRAGMA user_version = 0")
+        conn.commit()
+
+    with closing(db.connect(path)) as conn:
+        assert [row["id"] for row in conn.execute("SELECT id FROM items ORDER BY id")] == sorted(
+            [linked.id, call.id]
+        )
+        for table in ("chunks", "chunked_items", "cards", "reviews", "item_versions"):
+            assert conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0, table
+        assert db.search(conn, "note") == []
+        kept = Item.capture(source="pond", key="01J", text="A note.", captured_at=NOW, method="x")
+        db.upsert_items(conn, [kept])
+
+    with closing(db.connect(path)) as conn:
+        assert len(db.search(conn, "note")) == 1
