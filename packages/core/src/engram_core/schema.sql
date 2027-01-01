@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS chunks (
 );
 
 CREATE INDEX IF NOT EXISTS chunks_item ON chunks (item_id);
+CREATE INDEX IF NOT EXISTS chunks_goal ON chunks (goal, item_id);
 
 -- Every chunk beside the item it was cut from, so a chunk is always read with its source.
 CREATE VIEW IF NOT EXISTS chunk_items AS

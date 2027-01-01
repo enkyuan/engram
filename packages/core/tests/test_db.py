@@ -135,6 +135,38 @@ def test_an_index_made_before_stemming_is_rebuilt(tmp_path: Path) -> None:
         assert len(db.search(conn, "fade")) == 1
 
 
+def test_an_index_upgrade_that_fails_leaves_the_old_index_in_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "engram.db"
+    with closing(db.connect(path)) as conn:
+        db.upsert_items(conn, [capture("Reviewing notes")])
+        conn.executescript(
+            "DROP TABLE items_fts;"
+            "CREATE VIRTUAL TABLE items_fts"
+            " USING fts5 (text, content = 'items', content_rowid = 'pk');"
+            "INSERT INTO items_fts (items_fts) VALUES ('rebuild');"
+        )
+    schema = db.resources.files("engram_core").joinpath("schema.sql").read_text()
+
+    class CutShort:
+        def joinpath(self, name: str) -> "CutShort":
+            return self
+
+        def read_text(self) -> str:
+            return schema + "SELECT * FROM a_table_that_is_not_there;"
+
+    with monkeypatch.context() as patch:
+        patch.setattr(db.resources, "files", lambda package: CutShort())
+        with pytest.raises(sqlite3.OperationalError):
+            db.connect(path)
+
+    with closing(sqlite3.connect(path)) as raw:
+        assert raw.execute("SELECT count(*) FROM items_fts('reviewing')").fetchone() == (1,)
+    with closing(db.connect(path)) as conn:
+        assert len(db.search(conn, "review")) == 1
+
+
 def test_reopening_the_database_keeps_its_contents(tmp_path: Path) -> None:
     path = tmp_path / "engram.db"
     with closing(db.connect(path)) as first:

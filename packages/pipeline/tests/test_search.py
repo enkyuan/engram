@@ -146,10 +146,13 @@ def test_the_reranker_reads_only_the_best_of_the_merged_list(
 ) -> None:
     db.upsert_items(conn, [an_item(f"n{n}", f"Forgetting, note {n}.") for n in range(40)])
     reranker = LastFirst()
+    merged = search(conn, "forgetting", embedder=embedder, limit=100)
 
     found = search(conn, "forgetting", embedder=embedder, reranker=reranker, limit=100)
 
-    assert len(reranker.read) == len(found.hits) == RERANK_POOL
+    assert len(merged.hits) > RERANK_POOL
+    assert reranker.read == [hit.excerpt for hit in merged.hits[:RERANK_POOL]]
+    assert len(found.hits) == RERANK_POOL
 
 
 def test_a_model_that_cannot_be_loaded_costs_its_step_not_the_search(

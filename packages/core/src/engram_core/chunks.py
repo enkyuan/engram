@@ -68,19 +68,24 @@ def nearest(
     scope: Scope = EVERYTHING,
     min_likeness: float = -1.0,
 ) -> list[Chunk]:
-    """Return the chunks in `scope` whose vectors point most like `vector`, closest first.
+    """Return each item's chunk that points most like `vector`, closest first.
 
+    Only chunks in `scope` count, and an item appears once, so `limit` is a number of items.
     `min_likeness` is a cosine, from -1 to 1: chunks less like `vector` than that are left out.
     """
+    # With a lone min(), SQLite takes the other columns from the row that holds the minimum.
     rows = conn.execute(
         """
-        SELECT chunk_items.* FROM chunk_items
+        SELECT chunk_items.*,
+               min(vec_distance_cosine(chunk_vectors.embedding, :vector)) AS distance
+        FROM chunk_items
         JOIN chunk_vectors ON chunk_vectors.chunk_id = chunk_items.chunk_id
         WHERE vec_distance_cosine(chunk_vectors.embedding, :vector) <= 1 - :min_likeness
           AND (:source IS NULL OR chunk_items.source = :source)
           AND (:since IS NULL OR chunk_items.captured_at >= :since)
           AND (:goal IS NULL OR chunk_items.goal = :goal)
-        ORDER BY vec_distance_cosine(chunk_vectors.embedding, :vector)
+        GROUP BY chunk_items.id
+        ORDER BY distance
         LIMIT :limit
         """,
         scope_params(scope)

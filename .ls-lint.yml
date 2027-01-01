@@ -33,7 +33,7 @@ ls:
 
 ignore:
   - .git
-  - .github
+  - .avrea
   - .venv
   - .ruff_cache
   - .pytest_cache
