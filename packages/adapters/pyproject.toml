@@ -3,7 +3,11 @@ name = "engram-adapters"
 version = "0.1.0"
 description = "One module per source, each turning that source into Items."
 requires-python = ">=3.13"
-dependencies = ["engram-core"]
+dependencies = [
+    "engram-core",
+    "google-auth-oauthlib>=1.6.0",
+    "httpx>=0.29.0",
+]
 
 [tool.uv.sources]
 engram-core = { workspace = true }
