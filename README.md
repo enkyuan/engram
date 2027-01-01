@@ -106,6 +106,26 @@ The reranker is [gte-reranker-modernbert-base](https://huggingface.co/Alibaba-NL
 
 `--source`, `--days` and `--goal` narrow the search, and `--json` prints the results as one JSON document for another program to read.
 
+### From a web app
+
+`apps/web` is a minimal Laravel app that puts engram's search behind one route. It runs `engram search --json` and returns what it gets, so ranking, filters and the store stay in engram.
+
+```bash
+cd apps/web
+composer setup
+php artisan serve
+```
+
+```bash
+curl "http://127.0.0.1:8000/api/search?q=spaced+repetition&limit=5&rerank=1"
+```
+
+```json
+{"hits": [{"source": "pond", "url": "https://…", "captured_at": "2027-01-01T09:00:00+00:00", "excerpt": "Spaced repetition works because…"}], "skipped": []}
+```
+
+It takes `q`, and optionally `source`, `days`, `goal`, `limit` and `rerank`. There is no page yet, only this route. Each request starts the `engram` command, so a search takes about a second. If you moved the database, set `ENGRAM_DB` in `apps/web/.env`.
+
 ### Digest
 
 The chunks of the last week as one Markdown page, grouped by goal:
@@ -190,6 +210,7 @@ A uv workspace: `apps/` holds what you run, `packages/` holds what they share.
 ```
 apps/
   cli/          the `engram` command
+  web/          a Laravel app that serves engram's search as JSON (PHP, outside the uv workspace)
 packages/
   adapters/     one module per source
   pipeline/     what happens after capture: chunks, vectors, search, digests, reviews
@@ -205,6 +226,8 @@ make check
 ```
 
 This runs everything CI runs: formatting and lint (ruff), types (ty), import boundaries (import-linter), file naming (ls-lint, which needs Node for `npx`) and tests (pytest). `make format` fixes what can be fixed automatically.
+
+`make web` checks the Laravel app apart, with its own tools: formatting (Pint) and tests (PHPUnit). It needs PHP 8.3 and Composer.
 
 The checks enforce a few rules:
 

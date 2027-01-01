@@ -14,6 +14,14 @@ ls:
   packages:
     .dir: kebab-case
 
+  # The Laravel app follows Laravel's own names: classes and their folders are PascalCase
+  # (`app` and `tests` themselves are why snake_case is allowed there too).
+  apps/web:
+    .php: snake_case
+  "apps/web/{app,tests}":
+    .dir: snake_case | PascalCase
+    .php: PascalCase
+
   # Tests live beside `src` and are named for what they test.
   "{apps,packages}/*/tests":
     .py: regex:(test_[a-z0-9_]+|conftest)
@@ -31,3 +39,6 @@ ignore:
   - .pytest_cache
   - .import_linter_cache
   - node_modules
+  - apps/web/vendor
+  - apps/web/storage
+  - apps/web/bootstrap/cache
