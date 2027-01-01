@@ -70,7 +70,7 @@ No step writes text or calls a hosted model. Each item is split where its struct
 
 The goal match compares words and their meanings, not intent, so a goal works best when it names what you expect to read about: "Get better at databases: Postgres, indexes, replication" catches more than "Get better at databases".
 
-The model is about 30 MB, is downloaded the first time it is needed, and runs on any CPU. An item is cut once, when it is first seen: items under 100 characters (a bare tab title, say) are left as they are, and later edits to an item or to your goals do not change its chunks.
+The model is about 30 MB, is downloaded the first time it is needed, and runs on any CPU. An item is cut when it is first seen and again whenever its content changes; the new cut replaces the old chunks, so their review history starts over. Items under 100 characters (a bare tab title, say) are left as they are, and editing your goals does not change existing chunks.
 
 To keep syncing, run `watch`. It syncs when the Pond library changes, and every 30 minutes for the other sources:
 
@@ -201,7 +201,7 @@ class Notes:
 
 Register it in `engram/adapters/__init__.py`: import `Path` and `Notes` there, then add `Notes(Path.home() / "notes")` to `ADAPTERS`.
 
-`Item.capture` works out the item's id and content hash, so every source is deduplicated the same way. `fetch` can yield everything each time; the store skips what it has already seen. `since` is when this source's newest stored item was captured, for sources that can ask for changes only. Raise `NotConfiguredError` (from `engram.core.errors`) when a source is not set up, and `sync` will report it and move on.
+`Item.capture` works out the item's id and content hash, so every source is deduplicated the same way. An item is identified by its URL; pass `key=` with the source's own id when it has one, so that a thing with no URL stays one item when it is edited (without either, it is identified by its text). `fetch` can yield everything each time; the store skips what it has already seen. `since` is when this source's newest stored item was captured, for sources that can ask for changes only. Raise `NotConfiguredError` (from `engram.core.errors`) when a source is not set up, and `sync` will report it and move on.
 
 ## Layout
 

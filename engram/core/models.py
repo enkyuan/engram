@@ -28,15 +28,18 @@ class Item:
         captured_at: datetime,
         method: str,
         url: str | None = None,
+        key: str | None = None,
     ) -> Self:
         """Build an Item, deriving its id and hash so every adapter dedupes the same way.
 
         `source` names the adapter ("pond", "craft"); `method` names how the item
-        was obtained ("folder", "api", "applescript").
+        was obtained ("folder", "api", "applescript"). `key` is the source's own id
+        for the thing; pass it when the source has one, so that a thing with no URL
+        stays the same item when it is edited.
         """
         digest = content_hash(text)
         return cls(
-            id=item_id(source, url, digest),
+            id=item_id(source, url, digest, key),
             source=source,
             url=canonical_url(url) if url else None,
             content_hash=digest,

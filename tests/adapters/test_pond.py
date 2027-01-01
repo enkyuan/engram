@@ -93,3 +93,23 @@ def test_finds_the_library_from_the_environment(
     write_save(tmp_path, "01JTWEET")
     monkeypatch.setenv("ENGRAM_POND_LIBRARY", str(tmp_path))
     assert len(list(Pond().fetch(None))) == 1
+
+
+def test_a_save_with_no_url_stays_the_same_item_when_it_is_edited(tmp_path: Path) -> None:
+    record = write_save(tmp_path, "01JNOTE", url=None, title="", description="First wording.")
+    (before,) = Pond(tmp_path).fetch(None)
+    record.write_text(
+        json.dumps(TWEET | {"id": "01JNOTE", "url": None, "description": "Reworded."})
+    )
+    (after,) = Pond(tmp_path).fetch(None)
+
+    assert before.url is None
+    assert after.id == before.id
+    assert after.content_hash != before.content_hash
+
+
+def test_two_saves_with_no_url_and_the_same_text_are_two_items(tmp_path: Path) -> None:
+    for save_id in ("01JNOTE", "01KNOTE"):
+        write_save(tmp_path, save_id, url=None, title="", description="Same words.")
+    first, second = Pond(tmp_path).fetch(None)
+    assert first.id != second.id

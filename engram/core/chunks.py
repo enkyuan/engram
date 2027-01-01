@@ -11,7 +11,7 @@ from engram.core.models import EVERYTHING, Chunk, Item, Scope
 
 
 def unchunked_items(conn: sqlite3.Connection, min_chars: int) -> list[Item]:
-    """Return items never cut into chunks whose text is at least `min_chars` long."""
+    """Return items not cut since their content last changed, at least `min_chars` long."""
     rows = conn.execute(
         """
         SELECT items.* FROM items
@@ -24,9 +24,25 @@ def unchunked_items(conn: sqlite3.Connection, min_chars: int) -> list[Item]:
     return [to_item(row) for row in rows]
 
 
-def save_chunks(conn: sqlite3.Connection, item: Item, chunks: Sequence[Chunk]) -> None:
-    """Store an item's chunks and mark the item as done, even when it yielded none."""
+def save_chunks(conn: sqlite3.Connection, item: Item, chunks: Sequence[Chunk]) -> bool:
+    """Store an item's chunks and mark the item as done, even when it yielded none.
+
+    Nothing is stored, and False is returned, when the item's content has changed since
+    `item` was read or another sync has already cut it: the chunks would be stale or doubled.
+    """
     with conn:
+        # Taking the write lock first means no other sync can change the item mid-save.
+        conn.execute("BEGIN IMMEDIATE")
+        waiting = conn.execute(
+            """
+            SELECT 1 FROM items
+            LEFT JOIN chunked_items ON chunked_items.item_id = items.id
+            WHERE items.id = ? AND items.content_hash = ? AND chunked_items.item_id IS NULL
+            """,
+            (item.id, item.content_hash),
+        ).fetchone()
+        if waiting is None:
+            return False
         conn.executemany(
             "INSERT INTO chunks (id, item_id, title, gist, goal, question, created_at)"
             " VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -39,6 +55,7 @@ def save_chunks(conn: sqlite3.Connection, item: Item, chunks: Sequence[Chunk]) -
             "INSERT INTO chunked_items (item_id, content_hash) VALUES (?, ?)",
             (item.id, item.content_hash),
         )
+    return True
 
 
 def unembedded(conn: sqlite3.Connection) -> list[Chunk]:
@@ -50,12 +67,13 @@ def unembedded(conn: sqlite3.Connection) -> list[Chunk]:
 
 
 def save_vectors(conn: sqlite3.Connection, vectors: Iterable[tuple[str, Sequence[float]]]) -> None:
-    """Store one vector per chunk id."""
+    """Store one vector per chunk id, leaving out chunks dropped since they were read."""
     with conn:
         conn.executemany(
-            "INSERT INTO chunk_vectors (chunk_id, embedding) VALUES (?, ?)",
+            "INSERT INTO chunk_vectors (chunk_id, embedding)"
+            " SELECT :id, :vector WHERE EXISTS (SELECT 1 FROM chunks WHERE id = :id)",
             [
-                (chunk_id, sqlite_vec.serialize_float32(list(vector)))
+                {"id": chunk_id, "vector": sqlite_vec.serialize_float32(list(vector))}
                 for chunk_id, vector in vectors
             ],
         )

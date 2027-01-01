@@ -115,11 +115,25 @@ def test_a_long_item_is_cut_where_its_structure_breaks(
     assert first.id != second.id
 
 
-def test_each_item_is_cut_once(conn: sqlite3.Connection, goals: Path, embedder) -> None:
+def test_an_unchanged_item_is_cut_once(conn: sqlite3.Connection, goals: Path, embedder) -> None:
     saved(conn, SPACING)
 
     assert chunk.chunk_new(conn, goals, embedder) == 1
     assert chunk.chunk_new(conn, goals, embedder) == 0
+
+
+def test_an_edited_item_is_cut_again_and_its_old_chunks_are_gone(
+    conn: sqlite3.Connection, goals: Path, embedder
+) -> None:
+    saved(conn, SPACING)
+    chunk.chunk_new(conn, goals, embedder)
+
+    saved(conn, f"Rereading notes feels productive but is soon forgotten. {SPACING}")
+
+    assert chunk.chunk_new(conn, goals, embedder) == 1
+    assert [made.title for made in all_chunks(conn)] == [
+        "Rereading notes feels productive but is soon forgotten."
+    ]
 
 
 def test_an_item_with_too_little_text_is_left_alone(

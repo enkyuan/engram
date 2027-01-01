@@ -17,7 +17,7 @@ import watchfiles
 from engram import adapters
 from engram.adapters import gdocs, pond
 from engram.core import cards, chunks, db
-from engram.core.errors import NotConfiguredError
+from engram.core.errors import ChunkGoneError, NotConfiguredError
 from engram.core.models import Scope
 from engram.pipeline import embed, rerank
 from engram.pipeline.chunk import chunk_new
@@ -159,7 +159,11 @@ def review(
             typer.prompt("Press Enter for the answer", default="", show_default=False)
             typer.echo(f"{chunk.title}\n{chunk.gist}\n{chunk.item.url or chunk.item.source}")
             remembered = typer.confirm("Did you remember it?")
-            next_due = grade(conn, chunk, remembered=remembered, now=datetime.now(UTC))
+            try:
+                next_due = grade(conn, chunk, remembered=remembered, now=datetime.now(UTC))
+            except ChunkGoneError:
+                typer.echo("Not recorded: this item has changed and will be cut again.")
+                continue
             typer.echo(f"Next review: {next_due.astimezone():%Y-%m-%d %H:%M}")
 
 
