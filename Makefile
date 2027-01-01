@@ -1,4 +1,4 @@
-.PHONY: install format lint types boundaries names test check
+.PHONY: install format lint types boundaries names test check web
 
 install:
 	uv sync
@@ -24,3 +24,7 @@ test:
 	uv run pytest
 
 check: lint types boundaries names test
+
+# The Laravel app has its own toolchain (PHP and Composer), so it is checked apart.
+web:
+	cd apps/web && composer install --no-interaction --quiet && vendor/bin/pint --test && php artisan test
