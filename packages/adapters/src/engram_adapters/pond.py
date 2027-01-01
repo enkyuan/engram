@@ -19,6 +19,11 @@ DEFAULT_LIBRARY = Path.home() / "Pond" / "My Pond.pond"
 _log = logging.getLogger(__name__)
 
 
+def library_path() -> Path:
+    """Where the Pond library is expected: ENGRAM_POND_LIBRARY, or Pond's own default."""
+    return Path(os.environ.get("ENGRAM_POND_LIBRARY", DEFAULT_LIBRARY))
+
+
 class Pond:
     source = "pond"
 
@@ -26,7 +31,7 @@ class Pond:
         self._library = library
 
     def fetch(self, since: datetime | None) -> Iterable[Item]:
-        library = self._library or Path(os.environ.get("ENGRAM_POND_LIBRARY", DEFAULT_LIBRARY))
+        library = self._library or library_path()
         items = library / "items"
         if not items.is_dir():
             raise NotConfiguredError(f"no Pond library at {library}; set ENGRAM_POND_LIBRARY")

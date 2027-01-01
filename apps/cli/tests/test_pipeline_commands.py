@@ -1,0 +1,153 @@
+import sqlite3
+from collections.abc import Iterable, Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+import engram_adapters
+from engram_cli import main
+from engram_core import chunks
+from engram_core.models import Chunk, Item
+
+runner = CliRunner()
+NOW = datetime.now(UTC)
+
+
+class OneNote:
+    source = "notes"
+
+    def __init__(self) -> None:
+        self.fetches = 0
+
+    def fetch(self, since: datetime | None) -> Iterable[Item]:
+        self.fetches += 1
+        yield Item.capture(
+            source=self.source,
+            url="https://example.com/spacing",
+            text="Spacing reviews out over days beats cramming them together.",
+            captured_at=NOW,
+            method="test",
+        )
+
+
+def cut_without_claude(
+    conn: sqlite3.Connection, goals_file: Path, *, limit: int
+) -> tuple[int, int]:
+    """Stands in for the Claude request: one fixed chunk per waiting item."""
+    waiting = chunks.unchunked_items(conn, 1, 10_000)
+    for item in waiting:
+        chunk = Chunk(
+            id=f"chunk-{item.id}",
+            item=item,
+            title="Spaced reviews beat cramming",
+            gist="Reviews spread over days are remembered longer.",
+            goal="Learn faster",
+            why="The same recall for less study time.",
+            question="Why space reviews out?",
+            created_at=NOW,
+        )
+        chunks.save_chunks(conn, item, [chunk])
+    return len(waiting), 0
+
+
+@pytest.fixture
+def db_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A database that one sync has filled with an item, its chunk and the chunk's vector."""
+    path = tmp_path / "engram.db"
+    monkeypatch.setenv("ENGRAM_DB", str(path))
+    monkeypatch.setattr(engram_adapters, "ADAPTERS", (OneNote(),))
+    monkeypatch.setattr(main, "chunk_new", cut_without_claude)
+    result = runner.invoke(main.app, ["sync"])
+    assert result.exit_code == 0, result.output
+    assert "chunks: 1 new" in result.output
+    assert "vectors: 1 new" in result.output
+    return path
+
+
+def test_sync_reports_chunking_as_skipped_until_goals_are_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(engram_adapters, "ADAPTERS", (OneNote(),))
+
+    result = runner.invoke(main.app, ["sync", "--db", str(tmp_path / "engram.db")])
+
+    assert result.exit_code == 0, result.output
+    assert "notes: 1 new or changed" in result.output
+    assert "chunks: skipped (write your goals in" in result.output
+    assert "vectors: 0 new" in result.output
+
+
+def test_a_second_sync_makes_nothing_new(db_path: Path) -> None:
+    result = runner.invoke(main.app, ["sync"])
+
+    assert "notes: 0 new or changed" in result.output
+    assert "chunks: 0 new" in result.output
+    assert "vectors: 0 new" in result.output
+
+
+def test_search_by_meaning_lists_chunks(db_path: Path) -> None:
+    result = runner.invoke(main.app, ["search", "--meaning", "how should I study?"])
+
+    assert result.output == "notes\thttps://example.com/spacing\tSpaced reviews beat cramming\n"
+
+
+def test_digest_prints_recent_chunks_under_their_goal(db_path: Path) -> None:
+    result = runner.invoke(main.app, ["digest"])
+
+    assert "## Learn faster" in result.output
+    assert "### Spaced reviews beat cramming" in result.output
+
+
+def test_digest_can_be_written_into_a_vault(db_path: Path, tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+
+    result = runner.invoke(main.app, ["digest", "--vault", str(vault)])
+
+    [page] = (vault / "digests").glob("*.md")
+    assert f"Wrote {page}" in result.output
+    assert "### Spaced reviews beat cramming" in page.read_text(encoding="utf-8")
+
+
+def test_review_asks_what_is_due_and_then_schedules_it(db_path: Path) -> None:
+    first = runner.invoke(main.app, ["review"], input="\ny\n")
+
+    assert "[1/1] Why space reviews out?" in first.output
+    assert "Spaced reviews beat cramming" in first.output
+    assert "Next review: " in first.output
+
+    second = runner.invoke(main.app, ["review"])
+
+    assert second.output == "Nothing is due.\n"
+
+
+def test_watch_needs_a_pond_library(tmp_path: Path) -> None:
+    result = runner.invoke(main.app, ["watch", "--db", str(tmp_path / "engram.db")])
+
+    assert result.exit_code == 1
+    assert "Nothing to watch: no Pond library at" in result.output
+
+
+def test_watch_syncs_at_the_start_and_after_every_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    library = tmp_path / "My Pond.pond"
+    library.mkdir()
+    monkeypatch.setenv("ENGRAM_POND_LIBRARY", str(library))
+    adapter = OneNote()
+    monkeypatch.setattr(engram_adapters, "ADAPTERS", (adapter,))
+    watched: list[Path] = []
+
+    def two_changes(path: Path, **_: object) -> Iterator[set]:
+        watched.append(path)
+        yield set()
+        yield set()
+
+    monkeypatch.setattr(main.watchfiles, "watch", two_changes)
+
+    result = runner.invoke(main.app, ["watch", "--db", str(tmp_path / "engram.db")])
+
+    assert result.exit_code == 0, result.output
+    assert watched == [library]
+    assert adapter.fetches == 3

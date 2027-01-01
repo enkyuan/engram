@@ -1,35 +1,65 @@
 """Entry point for the `engram` command."""
 
+import sqlite3
+from collections.abc import Callable
 from contextlib import closing
+from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Annotated
 
 import typer
+import watchfiles
 
 import engram_adapters
-from engram_adapters import gdocs
-from engram_core import db
+from engram_adapters import gdocs, pond
+from engram_core import cards, chunks, db
 from engram_core.errors import NotConfiguredError
+from engram_pipeline import embed
+from engram_pipeline.chunk import chunk_new
+from engram_pipeline.digest import render
+from engram_pipeline.review import grade
 
 app = typer.Typer(help="The attic for the mind.", no_args_is_help=True)
 
-DEFAULT_DB = Path.home() / ".engram" / "engram.db"
+HOME = Path.home() / ".engram"
 
 DbPath = Annotated[Path, typer.Option("--db", envvar="ENGRAM_DB", help="The SQLite database file.")]
+GoalsPath = Annotated[
+    Path, typer.Option("--goals", envvar="ENGRAM_GOALS", help="The file that lists your goals.")
+]
+ChunkLimit = Annotated[
+    int, typer.Option(help="The most items to cut into chunks in one run. Each is one request.")
+]
 
 
 @app.command()
-def sync(db_path: DbPath = DEFAULT_DB) -> None:
-    """Pull items from every source that is set up. Safe to rerun."""
+def sync(
+    db_path: DbPath = HOME / "engram.db",
+    goals: GoalsPath = HOME / "goals.md",
+    chunk_limit: ChunkLimit = 100,
+) -> None:
+    """Pull new items, cut them into chunks and index the chunks. Safe to rerun."""
     with closing(db.connect(db_path)) as conn:
-        for adapter in engram_adapters.ADAPTERS:
-            since = db.latest_capture(conn, adapter.source)
-            try:
-                changed = db.upsert_items(conn, adapter.fetch(since))
-            except NotConfiguredError as reason:
-                typer.echo(f"{adapter.source}: skipped ({reason})")
-            else:
-                typer.echo(f"{adapter.source}: {changed} new or changed")
+        _sync(conn, goals, chunk_limit)
+
+
+@app.command()
+def watch(
+    every: Annotated[int, typer.Option(help="Also sync this often, in minutes.")] = 30,
+    db_path: DbPath = HOME / "engram.db",
+    goals: GoalsPath = HOME / "goals.md",
+    chunk_limit: ChunkLimit = 100,
+) -> None:
+    """Sync now, then whenever the Pond library changes and every EVERY minutes."""
+    library = pond.library_path()
+    if not library.is_dir():
+        typer.echo(f"Nothing to watch: no Pond library at {library}")
+        raise typer.Exit(1)
+    with closing(db.connect(db_path)) as conn:
+        _sync(conn, goals, chunk_limit)
+        for _ in watchfiles.watch(library, rust_timeout=every * 60_000, yield_on_timeout=True):
+            _sync(conn, goals, chunk_limit)
 
 
 @app.command()
@@ -46,11 +76,95 @@ def login() -> None:
 @app.command()
 def search(
     query: str,
+    meaning: Annotated[
+        bool, typer.Option("--meaning", help="Search chunks by meaning instead of items by word.")
+    ] = False,
     limit: Annotated[int, typer.Option(help="The most results to show.")] = 10,
-    db_path: DbPath = DEFAULT_DB,
+    db_path: DbPath = HOME / "engram.db",
 ) -> None:
-    """Find items whose text contains every word of QUERY."""
+    """Find items whose text contains every word of QUERY, or chunks that mean something close."""
     with closing(db.connect(db_path)) as conn:
-        for item in db.search(conn, query, limit):
-            preview = " ".join(item.text.split())[:80]
-            typer.echo(f"{item.source}\t{item.url or '-'}\t{preview}")
+        if not meaning:
+            for item in db.search(conn, query, limit):
+                preview = " ".join(item.text.split())[:80]
+                typer.echo(f"{item.source}\t{item.url or '-'}\t{preview}")
+            return
+        try:
+            found = embed.search(conn, query, embed.BgeSmall(), limit)
+        except NotConfiguredError as reason:
+            typer.echo(f"Cannot search by meaning: {reason}")
+            raise typer.Exit(1) from reason
+        for chunk in found:
+            typer.echo(f"{chunk.item.source}\t{chunk.item.url or '-'}\t{chunk.title}")
+
+
+@app.command()
+def digest(
+    days: Annotated[int, typer.Option(help="How many days back to cover.")] = 7,
+    vault: Annotated[
+        Path | None,
+        typer.Option(envvar="ENGRAM_VAULT", help="Write into this folder's digests/ instead."),
+    ] = None,
+    db_path: DbPath = HOME / "engram.db",
+) -> None:
+    """Print the chunks of the last DAYS days as Markdown, grouped by goal."""
+    until = datetime.now().astimezone()
+    since = until - timedelta(days=days)
+    with closing(db.connect(db_path)) as conn:
+        page = render(chunks.created_since(conn, since), since.date(), until.date())
+    if vault is None:
+        typer.echo(page)
+        return
+    path = vault / "digests" / f"{until.date().isoformat()}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(page, encoding="utf-8")
+    typer.echo(f"Wrote {path}")
+
+
+@app.command()
+def review(
+    limit: Annotated[int, typer.Option(help="The most chunks to review now.")] = 20,
+    db_path: DbPath = HOME / "engram.db",
+) -> None:
+    """Answer the questions that are due, then say whether you remembered each."""
+    with closing(db.connect(db_path)) as conn:
+        due = cards.due(conn, datetime.now(UTC))[:limit]
+        if not due:
+            typer.echo("Nothing is due.")
+            return
+        for number, chunk in enumerate(due, start=1):
+            typer.echo(f"\n[{number}/{len(due)}] {chunk.question}")
+            typer.prompt("Press Enter for the answer", default="", show_default=False)
+            typer.echo(f"{chunk.title}\n{chunk.gist}\n{chunk.item.url or chunk.item.source}")
+            remembered = typer.confirm("Did you remember it?")
+            next_due = grade(conn, chunk, remembered=remembered, now=datetime.now(UTC))
+            typer.echo(f"Next review: {next_due.astimezone():%Y-%m-%d %H:%M}")
+
+
+def _sync(conn: sqlite3.Connection, goals: Path, chunk_limit: int) -> None:
+    for adapter in engram_adapters.ADAPTERS:
+        _stage(adapter.source, partial(_pull, conn, adapter))
+    _stage("chunks", partial(_cut, conn, goals, chunk_limit))
+    _stage("vectors", partial(_index, conn))
+
+
+def _stage(name: str, run: Callable[[], str]) -> None:
+    """Run one stage and report it. A stage that is not set up is skipped, not fatal."""
+    try:
+        typer.echo(f"{name}: {run()}")
+    except NotConfiguredError as reason:
+        typer.echo(f"{name}: skipped ({reason})")
+
+
+def _pull(conn: sqlite3.Connection, adapter: engram_adapters.Adapter) -> str:
+    since = db.latest_capture(conn, adapter.source)
+    return f"{db.upsert_items(conn, adapter.fetch(since))} new or changed"
+
+
+def _cut(conn: sqlite3.Connection, goals: Path, limit: int) -> str:
+    made, waiting = chunk_new(conn, goals, limit=limit)
+    return f"{made} new" + (f", {waiting} items waiting" if waiting else "")
+
+
+def _index(conn: sqlite3.Connection) -> str:
+    return f"{embed.embed_new(conn, embed.BgeSmall())} new"
