@@ -15,7 +15,7 @@ SPACING = (
     "Spaced reviews beat cramming for memory. "
     "I read this on a long train ride last autumn. "
     "Reviews fight forgetting when they are spread over days. "
-    "The author also mentions coffee more often than seems necessary."
+    "Cramming only feels like it builds memory."
 )
 COOKING = "Salt early, and cooking gets easier. " + "Most kitchens are too warm in the summer. " * 3
 
@@ -50,7 +50,7 @@ def all_chunks(conn: sqlite3.Connection) -> list[Chunk]:
     return chunks.created_since(conn, datetime(2000, 1, 1, tzinfo=UTC))
 
 
-def test_a_chunk_is_titled_by_the_sentence_that_says_the_most(
+def test_a_chunk_is_titled_by_its_opening_sentence(
     conn: sqlite3.Connection, goals: Path, embedder
 ) -> None:
     item = saved(conn, SPACING)
@@ -59,10 +59,10 @@ def test_a_chunk_is_titled_by_the_sentence_that_says_the_most(
 
     [made] = all_chunks(conn)
     assert made.item == item
-    assert made.title == "Spaced reviews beat cramming for memory."
+    assert made.title == "Spaced reviews beat cramming for memory."  # not the heading above it
 
 
-def test_the_gist_keeps_the_key_sentences_in_their_order(
+def test_the_gist_keeps_the_other_sentences_that_say_the_most(
     conn: sqlite3.Connection, goals: Path, embedder
 ) -> None:
     saved(conn, SPACING)
@@ -70,22 +70,21 @@ def test_the_gist_keeps_the_key_sentences_in_their_order(
     chunk.chunk_new(conn, goals, embedder)
 
     [made] = all_chunks(conn)
-    assert made.gist.startswith("Spaced reviews beat cramming for memory. ")
-    assert "Reviews fight forgetting when they are spread over days." in made.gist
-    assert "Notes on studying" not in made.gist  # a heading is a label, not a claim
-    assert len(chunk._sentences(made.gist)) == chunk.GIST_SENTENCES
+    assert made.gist == (
+        "Reviews fight forgetting when they are spread over days. "
+        "Cramming only feels like it builds memory."
+    )
 
 
 def test_a_chunk_that_serves_a_goal_gets_a_question_with_its_key_word_blanked(
     conn: sqlite3.Connection, goals: Path, embedder
 ) -> None:
-    saved(conn, "Spaced study works. " * 2 + "Cramming is a poor way to study for an exam. " * 3)
+    saved(conn, "Cramming is a poor way to study for an exam. " + "Spaced study works. " * 4)
 
     chunk.chunk_new(conn, goals, embedder)
 
     [made] = all_chunks(conn)
     assert made.goal == "Learn with spaced reviews and less cramming"
-    assert made.title == "Cramming is a poor way to study for an exam."
     assert made.question == "_____ is a poor way to study for an exam."
 
 
@@ -141,6 +140,7 @@ def test_text_with_no_full_sentence_is_kept_whole(
 
     [made] = all_chunks(conn)
     assert made.title.startswith("- spaced reviews - less cramming - more sleep")
+    assert made.gist == ""
 
 
 @pytest.mark.parametrize("content", [None, "", "\n# \n- \n"])

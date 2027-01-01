@@ -13,11 +13,11 @@ Three ideas hold it together:
 - **One shape.** Each source is read by a small adapter that emits the same `Item`: the text, where it came from, and when.
 - **One store.** Items land in a single SQLite database. Seeing the same thing twice in a source gives one item. When content changes, the new text replaces the old and the old version is kept.
 - **Safe to rerun.** Syncing twice changes nothing, so it can run on a schedule.
-- **Keep what matters.** An archive is not memory. Each item is cut into chunks: one idea each, titled by its key sentence and tied to one of your goals where it fits. Chunks that serve a goal get a question and come back for review just before you would forget them.
+- **Keep what matters.** An archive is not memory. Each item is cut into chunks: one idea each, titled by its opening sentence and tied to one of your goals where it fits. Chunks that serve a goal get a question and come back for review just before you would forget them.
 
 ## Status
 
-Early. Everything below works and is tested, but against sample data and stand-ins: the source adapters have not yet run against live accounts, and chunking and search by meaning have not yet run with the real model.
+Early. Everything below works and is tested, but against sample data and stand-ins: the source adapters have not yet run against live accounts, and the real model has only cut and searched a handful of sample passages.
 
 Not built yet: the Research app, lecture and call transcripts, and one vault note per chunk.
 
@@ -63,9 +63,12 @@ Chunking needs your goals, in `~/.engram/goals.md`, one per line. Chunks are tie
 
 No step writes text or calls a hosted model. Each item is split where its structure breaks (headings, paragraphs, sentences) into pieces of about a paragraph, with [chonkie](https://github.com/chonkie-inc/chonkie). A static embedding model, [blink-8M](https://github.com/MinishLab/model2vec), then does the rest for each piece:
 
-- **Title and gist:** the sentences closest in meaning to the piece as a whole, in their own words.
-- **Goal:** the goal the piece is most like, if it is like enough.
+- **Title:** the piece's opening sentence.
+- **Gist:** the two other sentences closest in meaning to the piece as a whole.
+- **Goal:** the goal the piece is most like, if it is like enough. Otherwise it has none.
 - **Question:** for a piece that serves a goal, its title with the key word blanked out.
+
+The goal match compares words and their meanings, not intent, so a goal works best when it names what you expect to read about: "Get better at databases: Postgres, indexes, replication" catches more than "Get better at databases".
 
 The model is about 30 MB, is downloaded the first time it is needed, and runs on any CPU. An item is cut once, when it is first seen: items under 100 characters (a bare tab title, say) are left as they are, and later edits to an item or to your goals do not change its chunks.
 

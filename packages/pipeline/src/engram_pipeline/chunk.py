@@ -1,7 +1,8 @@
 """Cut items into chunks on this machine, each tied to one of your goals where it fits.
 
 Nothing here writes text. An item is split where its structure breaks (headings,
-paragraphs, sentences), and each piece keeps the sentences closest to its own meaning.
+paragraphs, sentences). Each piece is titled by its opening sentence, and keeps the
+few other sentences that are closest in meaning to the piece as a whole.
 """
 
 import hashlib
@@ -22,11 +23,12 @@ from engram_pipeline.embed import Embedder, cosine
 MIN_CHARS = 100
 # A piece is about a long paragraph: one idea, short enough to reread at a glance.
 PIECE_CHARS = 1200
-GIST_SENTENCES = 3
+GIST_SENTENCES = 2
 # A heading or a list stub is a label, not a claim, so it cannot be a title.
 MIN_SENTENCE_WORDS = 4
 # How alike a piece and a goal must be before the piece counts as serving that goal.
-GOAL_MATCH = 0.4
+# With blink-8M, unrelated text scored up to 0.14 against a goal and related text from 0.21.
+GOAL_MATCH = 0.2
 BLANK = "_____"
 
 _SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+|\n+")
@@ -75,11 +77,11 @@ def _to_chunk(
     embedder: Embedder,
     now: datetime,
 ) -> Chunk:
-    sentences = _sentences(piece)
-    whole, *parts = embedder.encode([piece, *sentences])
-    # The sentences closest to the piece as a whole say the most of what it says.
-    central = sorted(range(len(sentences)), key=lambda n: cosine(parts[n], whole), reverse=True)
-    title = sentences[central[0]]
+    # A piece opens with what it is about, so its first sentence is the title.
+    title, *rest = _sentences(piece)
+    whole, *parts = embedder.encode([piece, *rest])
+    # Of the other sentences, those closest to the piece as a whole say the most of it.
+    central = sorted(range(len(rest)), key=lambda n: cosine(parts[n], whole), reverse=True)
 
     goal, likeness = max(
         ((goal, cosine(whole, vector)) for goal, vector in zip(goals, goal_vectors, strict=True)),
@@ -92,7 +94,7 @@ def _to_chunk(
         id=hashlib.sha256(key.encode()).hexdigest()[:16],
         item=item,
         title=title,
-        gist=" ".join(sentences[n] for n in sorted(central[:GIST_SENTENCES])),
+        gist=" ".join(rest[n] for n in sorted(central[:GIST_SENTENCES])),
         goal=goal if serves_a_goal else None,
         # Only what serves a goal is worth memorising, so only that gets a question.
         question=_with_a_blank(title, embedder) if serves_a_goal else None,
