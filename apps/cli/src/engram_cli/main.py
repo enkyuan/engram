@@ -7,6 +7,7 @@ from typing import Annotated
 import typer
 
 import engram_adapters
+from engram_adapters.base import NotConfiguredError
 from engram_core import db
 
 app = typer.Typer(help="The attic for the mind.", no_args_is_help=True)
@@ -18,14 +19,16 @@ DbPath = Annotated[Path, typer.Option("--db", envvar="ENGRAM_DB", help="The SQLi
 
 @app.command()
 def sync(db_path: DbPath = DEFAULT_DB) -> None:
-    """Pull items from every registered source. Safe to rerun."""
-    if not engram_adapters.ADAPTERS:
-        typer.echo("No adapters are registered yet.")
-        return
+    """Pull items from every source that is set up. Safe to rerun."""
     with closing(db.connect(db_path)) as conn:
         for adapter in engram_adapters.ADAPTERS:
-            changed = db.upsert_items(conn, adapter.fetch())
-            typer.echo(f"{adapter.source}: {changed} new or changed")
+            since = db.latest_capture(conn, adapter.source)
+            try:
+                changed = db.upsert_items(conn, adapter.fetch(since))
+            except NotConfiguredError as reason:
+                typer.echo(f"{adapter.source}: skipped ({reason})")
+            else:
+                typer.echo(f"{adapter.source}: {changed} new or changed")
 
 
 @app.command()

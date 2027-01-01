@@ -6,6 +6,7 @@ import pytest
 from typer.testing import CliRunner
 
 import engram_adapters
+from engram_adapters.base import NotConfiguredError
 from engram_cli.main import app
 from engram_core.models import Item
 
@@ -15,7 +16,11 @@ runner = CliRunner()
 class FakeAdapter:
     source = "fake"
 
-    def fetch(self) -> Iterable[Item]:
+    def __init__(self) -> None:
+        self.seen: list[datetime | None] = []
+
+    def fetch(self, since: datetime | None) -> Iterable[Item]:
+        self.seen.append(since)
         yield Item.capture(
             source=self.source,
             url="https://example.com/holmes",
@@ -25,10 +30,35 @@ class FakeAdapter:
         )
 
 
-def test_sync_reports_when_no_adapters_are_registered(tmp_path: Path) -> None:
+class UnconfiguredAdapter:
+    source = "absent"
+
+    def fetch(self, since: datetime | None) -> Iterable[Item]:
+        raise NotConfiguredError("set ENGRAM_ABSENT")
+
+
+def test_sync_skips_a_source_that_is_not_set_up_and_carries_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(engram_adapters, "ADAPTERS", (UnconfiguredAdapter(), FakeAdapter()))
     result = runner.invoke(app, ["sync", "--db", str(tmp_path / "engram.db")])
+
     assert result.exit_code == 0
-    assert "No adapters" in result.output
+    assert "absent: skipped (set ENGRAM_ABSENT)" in result.output
+    assert "fake: 1 new or changed" in result.output
+
+
+def test_sync_tells_each_source_when_it_last_captured_something(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    adapter = FakeAdapter()
+    monkeypatch.setattr(engram_adapters, "ADAPTERS", (adapter,))
+    db_path = str(tmp_path / "engram.db")
+
+    runner.invoke(app, ["sync", "--db", db_path])
+    runner.invoke(app, ["sync", "--db", db_path])
+
+    assert adapter.seen == [None, datetime(2027, 1, 1, tzinfo=UTC)]
 
 
 def test_sync_then_search_finds_the_item(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
