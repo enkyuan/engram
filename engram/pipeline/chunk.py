@@ -63,8 +63,8 @@ def chunk_new(conn: sqlite3.Connection, goals_file: Path, embedder: Embedder) ->
             _to_chunk(item, number, piece, goals, goal_vectors, embedder, now)
             for number, piece in enumerate(pieces)
         ]
-        chunks.save_chunks(conn, item, cut)
-        made += len(cut)
+        if chunks.save_chunks(conn, item, cut):
+            made += len(cut)
     return made
 
 

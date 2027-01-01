@@ -12,7 +12,11 @@ _scheduler = Scheduler(desired_retention=0.9)
 
 
 def grade(conn: sqlite3.Connection, chunk: Chunk, *, remembered: bool, now: datetime) -> datetime:
-    """Record one review of a chunk and return when it is next due."""
+    """Record one review of a chunk and return when it is next due.
+
+    Raises ChunkGoneError, recording nothing, when the chunk's item changed while the
+    question was open.
+    """
     stored = cards.state(conn, chunk.id)
     card = Card.from_json(stored) if stored else Card()
     card, log = _scheduler.review_card(card, Rating.Good if remembered else Rating.Again, now)

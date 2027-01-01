@@ -97,6 +97,52 @@ def test_syncing_an_unchanged_item_again_keeps_its_chunks(conn: sqlite3.Connecti
     assert chunks.created_since(conn, NOW - timedelta(days=1)) == [a_chunk(item)]
 
 
+def test_rewriting_an_item_with_the_same_content_keeps_its_chunks(
+    conn: sqlite3.Connection,
+) -> None:
+    item = an_item()
+    db.upsert_items(conn, [item])
+    chunks.save_chunks(conn, item, [a_chunk(item)])
+
+    with conn:
+        conn.execute("UPDATE items SET content_hash = content_hash")
+
+    assert chunks.created_since(conn, NOW - timedelta(days=1)) == [a_chunk(item)]
+
+
+def test_a_cut_of_content_the_item_no_longer_has_is_not_saved(conn: sqlite3.Connection) -> None:
+    item = an_item(url="https://example.com/note")
+    db.upsert_items(conn, [item])
+    edited = an_item("Spacing reviews out beats rereading.", url="https://example.com/note")
+    db.upsert_items(conn, [edited])
+
+    assert not chunks.save_chunks(conn, item, [a_chunk(item)])
+
+    assert chunks.created_since(conn, NOW - timedelta(days=1)) == []
+    assert chunks.unchunked_items(conn, 10) == [edited]
+
+
+def test_an_item_another_sync_already_cut_is_not_cut_twice(conn: sqlite3.Connection) -> None:
+    item = an_item()
+    db.upsert_items(conn, [item])
+
+    assert chunks.save_chunks(conn, item, [a_chunk(item)])
+    assert not chunks.save_chunks(conn, item, [a_chunk(item)])
+
+    assert chunks.created_since(conn, NOW - timedelta(days=1)) == [a_chunk(item)]
+
+
+def test_a_vector_for_a_chunk_that_is_gone_is_not_saved(conn: sqlite3.Connection) -> None:
+    item = an_item()
+    db.upsert_items(conn, [item])
+    chunks.save_chunks(conn, item, [a_chunk(item)])
+
+    chunks.save_vectors(conn, [("c1", vector(1.0)), ("gone", vector(1.0))])
+
+    stored = [row[0] for row in conn.execute("SELECT chunk_id FROM chunk_vectors")]
+    assert stored == ["c1"]
+
+
 def test_items_with_too_little_text_are_never_offered(conn: sqlite3.Connection) -> None:
     db.upsert_items(conn, [an_item("A tab title")])
 

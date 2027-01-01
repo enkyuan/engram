@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from engram.core import cards, chunks, db
+from engram.core.errors import ChunkGoneError
 from engram.core.models import Chunk, Item
 from engram.pipeline import review
 
@@ -60,3 +61,23 @@ def test_every_review_is_logged(conn: sqlite3.Connection, chunk: Chunk) -> None:
     review.grade(conn, chunk, remembered=False, now=NOW + timedelta(days=1))
 
     assert conn.execute("SELECT count(*) FROM reviews").fetchone()[0] == 2
+
+
+def test_a_review_of_a_chunk_dropped_while_its_question_was_open_is_not_recorded(
+    conn: sqlite3.Connection, chunk: Chunk
+) -> None:
+    edited = Item.capture(
+        source="test", url="https://example.com/a", text="old", captured_at=NOW, method="test"
+    )
+    db.upsert_items(conn, [edited])
+    asked = Chunk("c2", edited, "A claim", "Gist.", None, "What is claimed?", NOW)
+    chunks.save_chunks(conn, edited, [asked])
+    db.upsert_items(
+        conn,
+        [Item.capture(source="test", url=edited.url, text="new", captured_at=NOW, method="test")],
+    )
+
+    with pytest.raises(ChunkGoneError):
+        review.grade(conn, asked, remembered=True, now=NOW)
+
+    assert cards.state(conn, "c2") is None

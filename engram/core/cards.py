@@ -4,6 +4,7 @@ import sqlite3
 from datetime import UTC, datetime
 
 from engram.core.chunks import to_chunk
+from engram.core.errors import ChunkGoneError
 from engram.core.models import Chunk
 
 
@@ -36,17 +37,23 @@ def record(
     reviewed_at: datetime,
     log: str,
 ) -> None:
-    """Store a chunk's new review state and keep the log of the review that produced it."""
-    with conn:
-        conn.execute(
-            "INSERT INTO cards (chunk_id, due, state) VALUES (?, ?, ?)"
-            " ON CONFLICT (chunk_id) DO UPDATE SET due = excluded.due, state = excluded.state",
-            (chunk_id, _utc(due), state),
-        )
-        conn.execute(
-            "INSERT INTO reviews (chunk_id, reviewed_at, log) VALUES (?, ?, ?)",
-            (chunk_id, _utc(reviewed_at), log),
-        )
+    """Store a chunk's new review state and keep the log of the review that produced it.
+
+    Raises ChunkGoneError, storing nothing, when the chunk no longer exists.
+    """
+    try:
+        with conn:
+            conn.execute(
+                "INSERT INTO cards (chunk_id, due, state) VALUES (?, ?, ?)"
+                " ON CONFLICT (chunk_id) DO UPDATE SET due = excluded.due, state = excluded.state",
+                (chunk_id, _utc(due), state),
+            )
+            conn.execute(
+                "INSERT INTO reviews (chunk_id, reviewed_at, log) VALUES (?, ?, ?)",
+                (chunk_id, _utc(reviewed_at), log),
+            )
+    except sqlite3.IntegrityError as error:  # the only constraint here is that the chunk exists
+        raise ChunkGoneError(chunk_id) from error
 
 
 def _utc(moment: datetime) -> str:

@@ -106,6 +106,7 @@ CREATE TABLE IF NOT EXISTS reviews (
 -- dropped, with their vectors and review history, and the item waits to be cut again.
 CREATE TRIGGER IF NOT EXISTS items_drop_stale_chunks
 AFTER UPDATE OF content_hash ON items
+WHEN old.content_hash != new.content_hash
 BEGIN
     DELETE FROM reviews WHERE chunk_id IN (SELECT id FROM chunks WHERE item_id = old.id);
     DELETE FROM cards WHERE chunk_id IN (SELECT id FROM chunks WHERE item_id = old.id);
