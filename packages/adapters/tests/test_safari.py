@@ -1,6 +1,7 @@
 import json
 import plistlib
 import sqlite3
+import sys
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,7 +26,8 @@ def test_tabs_become_items_and_non_web_tabs_are_left_out() -> None:
     assert second.text == "https://example.com/untitled"
 
 
-def test_tabs_are_skipped_off_macos() -> None:
+def test_tabs_are_skipped_off_macos(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
     with pytest.raises(NotConfiguredError, match="macOS"):
         list(SafariTabs().fetch(None))
 

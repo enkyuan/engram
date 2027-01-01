@@ -41,7 +41,9 @@ def sync(
 ) -> None:
     """Pull new items, cut them into chunks and index the chunks. Safe to rerun."""
     with closing(db.connect(db_path)) as conn:
-        _sync(conn, goals, chunk_limit)
+        succeeded = _sync(conn, goals, chunk_limit)
+    if not succeeded:
+        raise typer.Exit(1)
 
 
 @app.command()
@@ -141,19 +143,28 @@ def review(
             typer.echo(f"Next review: {next_due.astimezone():%Y-%m-%d %H:%M}")
 
 
-def _sync(conn: sqlite3.Connection, goals: Path, chunk_limit: int) -> None:
-    for adapter in engram_adapters.ADAPTERS:
-        _stage(adapter.source, partial(_pull, conn, adapter))
-    _stage("chunks", partial(_cut, conn, goals, chunk_limit))
-    _stage("vectors", partial(_index, conn))
+def _sync(conn: sqlite3.Connection, goals: Path, chunk_limit: int) -> bool:
+    """Run every stage in order. Return False if any of them failed."""
+    stages: list[tuple[str, Callable[[], str]]] = [
+        *((adapter.source, partial(_pull, conn, adapter)) for adapter in engram_adapters.ADAPTERS),
+        ("chunks", partial(_cut, conn, goals, chunk_limit)),
+        ("vectors", partial(_index, conn)),
+    ]
+    results = [_stage(name, run) for name, run in stages]  # every stage, even after a failure
+    return all(results)
 
 
-def _stage(name: str, run: Callable[[], str]) -> None:
-    """Run one stage and report it. A stage that is not set up is skipped, not fatal."""
+def _stage(name: str, run: Callable[[], str]) -> bool:
+    """Run one stage and report it. A stage that is not set up is skipped, not a failure."""
     try:
         typer.echo(f"{name}: {run()}")
     except NotConfiguredError as reason:
         typer.echo(f"{name}: skipped ({reason})")
+    except Exception as error:
+        # One stage failing (a network error, say) must not stop the others.
+        typer.echo(f"{name}: failed ({error})")
+        return False
+    return True
 
 
 def _pull(conn: sqlite3.Connection, adapter: engram_adapters.Adapter) -> str:
