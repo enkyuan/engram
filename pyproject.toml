@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "The attic for the mind: capture what you read, keep what matters, recall it on schedule."
 readme = "README.md"
 requires-python = ">=3.13"
-dependencies = ["engram-adapters", "engram-cli", "engram-core"]
+dependencies = ["engram-adapters", "engram-cli", "engram-core", "engram-pipeline"]
 
 [dependency-groups]
 dev = [
@@ -24,6 +24,7 @@ members = ["apps/*", "packages/*"]
 engram-adapters = { workspace = true }
 engram-cli = { workspace = true }
 engram-core = { workspace = true }
+engram-pipeline = { workspace = true }
 
 # --- Formatting, linting and Python file naming -----------------------------
 
@@ -59,13 +60,13 @@ include = ["apps", "packages"]
 # `root_packages` and `layers` (siblings on one layer: "engram_a | engram_b").
 
 [tool.importlinter]
-root_packages = ["engram_cli", "engram_adapters", "engram_core"]
+root_packages = ["engram_cli", "engram_adapters", "engram_pipeline", "engram_core"]
 
 [[tool.importlinter.contracts]]
 id = "layers"
-name = "apps -> adapters -> core, never upward"
+name = "apps -> adapters | pipeline -> core, never upward or sideways"
 type = "layers"
-layers = ["engram_cli", "engram_adapters", "engram_core"]
+layers = ["engram_cli", "engram_adapters | engram_pipeline", "engram_core"]
 
 # --- Tests ------------------------------------------------------------------
 

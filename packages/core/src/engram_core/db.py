@@ -1,4 +1,4 @@
-"""The SQLite store: current items, their earlier versions, and full-text search."""
+"""The SQLite store: opening it, and storing and searching items."""
 
 import sqlite3
 from collections.abc import Iterable
@@ -6,6 +6,8 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
+
+import sqlite_vec
 
 from engram_core.models import Item
 
@@ -38,6 +40,10 @@ def connect(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
+    conn.enable_load_extension(True)
+    sqlite_vec.load(conn)
+    conn.enable_load_extension(False)
+    conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(resources.files("engram_core").joinpath("schema.sql").read_text())
     return conn
 
@@ -67,10 +73,11 @@ def latest_capture(conn: sqlite3.Connection, source: str) -> datetime | None:
 def search(conn: sqlite3.Connection, query: str, limit: int = 10) -> list[Item]:
     """Return the items whose text contains every word of `query`, best match first."""
     rows = conn.execute(_SEARCH, (_match_all_words(query), limit))
-    return [_to_item(row) for row in rows]
+    return [to_item(row) for row in rows]
 
 
-def _to_item(row: sqlite3.Row) -> Item:
+def to_item(row: sqlite3.Row) -> Item:
+    """Build an Item from a row that selects the item columns under their own names."""
     return Item(
         id=row["id"],
         source=row["source"],

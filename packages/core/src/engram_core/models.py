@@ -1,4 +1,4 @@
-"""The one shape every source adapter emits."""
+"""The shapes everything else passes around: captured items and the chunks cut from them."""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -44,3 +44,17 @@ class Item:
             captured_at=captured_at,
             method=method,
         )
+
+
+@dataclass(frozen=True, slots=True)
+class Chunk:
+    """One idea cut from an item, small enough to reread and to remember."""
+
+    id: str
+    item: Item
+    title: str
+    gist: str
+    goal: str | None
+    why: str | None
+    question: str | None
+    created_at: datetime

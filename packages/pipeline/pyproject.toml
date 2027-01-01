@@ -1,0 +1,19 @@
+[project]
+name = "engram-pipeline"
+version = "0.1.0"
+description = "What happens to items after capture: chunks, vectors, digests and reviews."
+requires-python = ">=3.13"
+dependencies = [
+    "anthropic>=2.25.0",
+    "engram-core",
+    "fastembed>=0.10.1",
+    "fsrs>=6.3.5",
+    "pydantic>=2.14.4",
+]
+
+[tool.uv.sources]
+engram-core = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.11.32,<0.15"]
+build-backend = "uv_build"
