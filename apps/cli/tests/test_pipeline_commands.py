@@ -151,3 +151,19 @@ def test_watch_syncs_at_the_start_and_after_every_change(
     assert result.exit_code == 0, result.output
     assert watched == [library]
     assert adapter.fetches == 3
+
+
+def test_a_failing_stage_is_reported_and_the_later_ones_still_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_network(conn: sqlite3.Connection, goals_file: Path, *, limit: int) -> tuple[int, int]:
+        raise ConnectionError("the network is down")
+
+    monkeypatch.setattr(engram_adapters, "ADAPTERS", (OneNote(),))
+    monkeypatch.setattr(main, "chunk_new", no_network)
+
+    result = runner.invoke(main.app, ["sync", "--db", str(tmp_path / "engram.db")])
+
+    assert result.exit_code == 1
+    assert "chunks: failed (the network is down)" in result.output
+    assert "vectors: 0 new" in result.output
