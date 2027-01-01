@@ -90,7 +90,7 @@ class Notes:
             yield Item.capture(
                 source=self.source,
                 url=path.as_uri(),
-                text=path.read_text(),
+                text=path.read_text(encoding="utf-8"),
                 captured_at=datetime.fromtimestamp(path.stat().st_mtime, UTC),
                 method="folder",
             )
@@ -99,6 +99,10 @@ class Notes:
 Register it in `packages/adapters/src/engram_adapters/__init__.py`:
 
 ```python
+from pathlib import Path
+
+from engram_adapters.notes import Notes
+
 ADAPTERS: tuple[Adapter, ...] = (Notes(Path.home() / "notes"),)
 ```
 
