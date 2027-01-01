@@ -21,6 +21,7 @@ DbPath = Annotated[Path, typer.Option("--db", envvar="ENGRAM_DB", help="The SQLi
 @app.command()
 def sync(db_path: DbPath = DEFAULT_DB) -> None:
     """Pull items from every source that is set up. Safe to rerun."""
+    failed = False
     with closing(db.connect(db_path)) as conn:
         for adapter in engram_adapters.ADAPTERS:
             since = db.latest_capture(conn, adapter.source)
@@ -28,8 +29,14 @@ def sync(db_path: DbPath = DEFAULT_DB) -> None:
                 changed = db.upsert_items(conn, adapter.fetch(since))
             except NotConfiguredError as reason:
                 typer.echo(f"{adapter.source}: skipped ({reason})")
+            except Exception as error:
+                # One source failing (a network error, say) must not stop the others.
+                failed = True
+                typer.echo(f"{adapter.source}: failed ({error})")
             else:
                 typer.echo(f"{adapter.source}: {changed} new or changed")
+    if failed:
+        raise typer.Exit(1)
 
 
 @app.command()

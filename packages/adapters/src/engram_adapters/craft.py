@@ -13,9 +13,15 @@ from datetime import UTC, datetime, timedelta
 import httpx
 
 from engram_adapters.base import setting
+from engram_core.errors import NotConfiguredError
 from engram_core.models import Item
 
 _ATTEMPTS = 5
+_DEFAULT_WAIT = 10.0  # seconds, when Craft limits us without saying for how long
+
+
+class CraftError(Exception):
+    """Craft refused a request. The message never includes the connection URL."""
 
 
 class Craft:
@@ -56,7 +62,11 @@ def _connect() -> httpx.Client:
     headers = {"User-Agent": "engram"}
     if key := os.environ.get("ENGRAM_CRAFT_KEY"):
         headers["Authorization"] = f"Bearer {key}"
-    return httpx.Client(base_url=setting("ENGRAM_CRAFT_URL"), headers=headers, timeout=30)
+    url = setting("ENGRAM_CRAFT_URL")
+    if not url.startswith("https://"):
+        # The link in the URL, and the key if there is one, must not travel in the clear.
+        raise NotConfiguredError("ENGRAM_CRAFT_URL must start with https://")
+    return httpx.Client(base_url=url, headers=headers, timeout=30)
 
 
 def _get(client: httpx.Client, path: str, query: dict[str, str]) -> dict:
@@ -65,9 +75,18 @@ def _get(client: httpx.Client, path: str, query: dict[str, str]) -> dict:
         response = client.get(path, params=query)
         if response.status_code != httpx.codes.TOO_MANY_REQUESTS:
             break
-        time.sleep(float(response.headers.get("Retry-After", 10)))
-    response.raise_for_status()
+        time.sleep(_retry_after(response))
+    if response.is_error:
+        # Not raise_for_status(): its message carries the connection URL, which is a secret.
+        raise CraftError(f"Craft answered {response.status_code} for {path}")
     return response.json()
+
+
+def _retry_after(response: httpx.Response) -> float:
+    try:
+        return float(response.headers.get("Retry-After", _DEFAULT_WAIT))
+    except ValueError:  # a date rather than a number of seconds
+        return _DEFAULT_WAIT
 
 
 def _markdown(block: dict) -> str:

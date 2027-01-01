@@ -4,7 +4,7 @@ import httpx
 import pytest
 
 from engram_adapters import craft
-from engram_adapters.craft import Craft
+from engram_adapters.craft import Craft, CraftError
 from engram_core.errors import NotConfiguredError
 
 BASE = "https://connect.craft.do/links/SECRET/api/v1"
@@ -45,17 +45,21 @@ class FakeCraft:
     def __init__(self) -> None:
         self.requests: list[httpx.Request] = []
         self.rate_limited_once = False
+        self.retry_after = "7"
+        self.broken = False
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         query = request.url.params
+        if self.broken:
+            return httpx.Response(500)
         if request.url.path.endswith("/blocks"):
             return httpx.Response(200, json=PAGES[query["id"]])
         if query.get("location") == "trash":
             return httpx.Response(200, json={"items": [{"id": "doc-gone"}]})
         if self.rate_limited_once:
             self.rate_limited_once = False
-            return httpx.Response(429, headers={"Retry-After": "7"})
+            return httpx.Response(429, headers={"Retry-After": self.retry_after})
         return httpx.Response(200, json={"items": DOCUMENTS})
 
     def client(self) -> httpx.Client:
@@ -89,6 +93,36 @@ def test_waits_out_the_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert len(list(Craft(fake.client()).fetch(None))) == 1
     assert waits == [7.0]
+
+
+def test_waits_a_default_time_when_the_limit_is_given_as_a_date(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waits: list[float] = []
+    monkeypatch.setattr(craft.time, "sleep", waits.append)
+    fake = FakeCraft()
+    fake.rate_limited_once = True
+    fake.retry_after = "Fri, 01 Jan 2027 09:00:00 GMT"
+
+    assert len(list(Craft(fake.client()).fetch(None))) == 1
+    assert waits == [10.0]
+
+
+def test_an_error_from_craft_does_not_reveal_the_connection_url() -> None:
+    fake = FakeCraft()
+    fake.broken = True
+
+    with pytest.raises(CraftError) as raised:
+        list(Craft(fake.client()).fetch(None))
+
+    assert str(raised.value) == "Craft answered 500 for /documents"
+
+
+def test_a_connection_url_that_is_not_https_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ENGRAM_CRAFT_URL", "http://connect.craft.do/links/SECRET/api/v1")
+
+    with pytest.raises(NotConfiguredError, match="must start with https://"):
+        list(Craft().fetch(None))
 
 
 def test_is_skipped_until_a_connection_url_is_set(monkeypatch: pytest.MonkeyPatch) -> None:

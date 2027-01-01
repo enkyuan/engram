@@ -37,6 +37,25 @@ class UnconfiguredAdapter:
         raise NotConfiguredError("set ENGRAM_ABSENT")
 
 
+class BrokenAdapter:
+    source = "broken"
+
+    def fetch(self, since: datetime | None) -> Iterable[Item]:
+        raise ConnectionError("the network is down")
+
+
+def test_sync_reports_a_source_that_fails_and_still_runs_the_rest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(engram_adapters, "ADAPTERS", (BrokenAdapter(), FakeAdapter()))
+
+    result = runner.invoke(app, ["sync", "--db", str(tmp_path / "engram.db")])
+
+    assert result.exit_code == 1
+    assert "broken: failed (the network is down)" in result.output
+    assert "fake: 1 new or changed" in result.output
+
+
 def test_sync_skips_a_source_that_is_not_set_up_and_carries_on(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
