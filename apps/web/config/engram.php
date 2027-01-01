@@ -11,7 +11,7 @@ return [
 
     'path' => env('ENGRAM_PATH', base_path('../..')),
 
-    // Seconds to wait for an answer. The first reranked search downloads a model.
-    'timeout' => (int) env('ENGRAM_TIMEOUT', 120),
+    // Seconds to wait for an answer. The first reranked search downloads a 600 MB model.
+    'timeout' => (int) env('ENGRAM_TIMEOUT', 600),
 
 ];
