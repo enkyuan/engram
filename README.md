@@ -16,9 +16,9 @@ Three ideas hold it together:
 
 ## Status
 
-Early. The store, search and the adapter contract work and are tested. No source adapters ship yet, so `engram sync` has nothing to pull until you add one (see [Adding a source](#adding-a-source)).
+Early. The store, search and the source adapters below work and are tested. The adapters are tested against sample data shaped like each source's real output, not yet against live accounts.
 
-Planned, in order: adapters for Pond (X bookmarks), Craft and Google Docs; chunks tied to your goals; semantic search; digests; spaced-repetition reviews.
+Planned, in order: chunks tied to your goals; semantic search; digests; spaced-repetition reviews.
 
 ## Quick start
 
@@ -42,15 +42,19 @@ uv run engram --help
 
 ## Usage
 
-Pull from every registered source:
+Pull from every source that is set up:
 
 ```bash
 uv run engram sync
 ```
 
 ```
-notes: 1 new or changed
+pond: 212 new or changed
+safari-tabs: 14 new or changed
+craft: skipped (set ENGRAM_CRAFT_URL)
 ```
+
+A source that is not set up is skipped, and the line says what it needs. Syncing again only stores what changed.
 
 Search everything you have stored. A result must contain every word of the query:
 
@@ -59,12 +63,29 @@ uv run engram search "spaced repetition"
 ```
 
 ```
-notes	file:///Users/you/notes/fsrs.md	# FSRS Spaced repetition schedules reviews just before you forget.
+pond	https://x.com/someone/status/1234567890	Spaced repetition works because forgetting is predictable.
 ```
 
 Each result is the source, the URL and the start of the text, separated by tabs.
 
 The database lives at `~/.engram/engram.db`. Set `ENGRAM_DB` or pass `--db` to put it elsewhere.
+
+## Sources
+
+| Source | What it reads | Setup |
+|---|---|---|
+| `pond` | Saves in your [Pond](https://github.com/raphaelsalaja/pond) library, including synced X bookmarks | None if the library is at `~/Pond/My Pond.pond`; otherwise set `ENGRAM_POND_LIBRARY` |
+| `safari-tabs` | Tabs open in Safari on this Mac | Allow your terminal to control Safari when macOS asks |
+| `safari-reading-list` | Safari's Reading List | Give your terminal Full Disk Access |
+| `safari-icloud-tabs` | Safari tabs open on your other devices | Give your terminal Full Disk Access |
+| `craft` | Documents shared through a Craft API connection | Set `ENGRAM_CRAFT_URL`, and `ENGRAM_CRAFT_KEY` if the connection uses an API key |
+| `google-docs` | Google Docs in one Drive folder, as Markdown | See below |
+
+For Google Docs, enable the Drive API in Google Cloud and create an OAuth client of type "Desktop app". Save its JSON file as `~/.engram/google-client.json`, set `ENGRAM_GDOCS_FOLDER` to the folder's id, then sign in once:
+
+```bash
+uv run engram login
+```
 
 ## Adding a source
 
@@ -85,7 +106,7 @@ class Notes:
     def __init__(self, folder: Path) -> None:
         self.folder = folder
 
-    def fetch(self) -> Iterable[Item]:
+    def fetch(self, since: datetime | None) -> Iterable[Item]:
         for path in self.folder.glob("*.md"):
             yield Item.capture(
                 source=self.source,
@@ -96,13 +117,9 @@ class Notes:
             )
 ```
 
-Register it in `packages/adapters/src/engram_adapters/__init__.py`:
+Register it in `packages/adapters/src/engram_adapters/__init__.py` by adding `Notes(Path.home() / "notes")` to `ADAPTERS`.
 
-```python
-ADAPTERS: tuple[Adapter, ...] = (Notes(Path.home() / "notes"),)
-```
-
-`Item.capture` works out the item's id and content hash, so every source is deduplicated the same way. `fetch` can yield everything each time; the store skips what it has already seen.
+`Item.capture` works out the item's id and content hash, so every source is deduplicated the same way. `fetch` can yield everything each time; the store skips what it has already seen. `since` is when this source's newest stored item was captured, for sources that can ask for changes only. Raise `NotConfiguredError` when a source is not set up, and `sync` will report it and move on.
 
 ## Layout
 
