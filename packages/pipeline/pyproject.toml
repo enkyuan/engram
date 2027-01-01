@@ -7,7 +7,11 @@ dependencies = [
     "chonkie>=2.0.0",
     "engram-core",
     "fsrs>=6.3.5",
+    "huggingface-hub>=2.9.0",
     "model2vec>=0.13.0",
+    "numpy>=2.6.0",
+    "onnxruntime>=1.32.0",
+    "tokenizers>=0.23.3",
 ]
 
 [tool.uv.sources]

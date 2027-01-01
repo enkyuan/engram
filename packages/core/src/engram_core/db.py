@@ -1,5 +1,6 @@
 """The SQLite store: opening it, and storing and searching items."""
 
+import re
 import sqlite3
 from collections.abc import Iterable
 from dataclasses import asdict
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import sqlite_vec
 
-from engram_core.models import Item
+from engram_core.models import EVERYTHING, Hit, Item, Scope
 
 _UPSERT = """
 INSERT INTO items (id, content_hash, source, url, text, captured_at, method)
@@ -24,15 +25,27 @@ ON CONFLICT (id) DO UPDATE SET
 WHERE items.content_hash != excluded.content_hash
 """
 
+# Scoped queries share these named parameters; see `scope_params`.
 _SEARCH = """
 SELECT items.id, items.source, items.url, items.content_hash, items.text,
-       items.captured_at, items.method
+       items.captured_at, items.method,
+       snippet(items_fts, 0, '', '', ' … ', 64) AS excerpt
 FROM items_fts
 JOIN items ON items.pk = items_fts.rowid
-WHERE items_fts MATCH ?
+WHERE items_fts MATCH :match
+  AND (:source IS NULL OR items.source = :source)
+  AND (:since IS NULL OR items.captured_at >= :since)
+  AND (:goal IS NULL OR items.id IN (SELECT item_id FROM chunks WHERE goal = :goal))
 ORDER BY items_fts.rank
-LIMIT ?
+LIMIT :limit
 """
+
+# Words too common to tell one item from another (Lucene's English stop words). A query
+# made only of these is searched as it stands.
+_STOP_WORDS = frozenset(
+    "a an and are as at be but by for if in into is it no not of on or such that the "  # noqa: SIM905
+    "their then there these they this to was will with".split()
+)
 
 
 def connect(path: Path) -> sqlite3.Connection:
@@ -44,7 +57,21 @@ def connect(path: Path) -> sqlite3.Connection:
     sqlite_vec.load(conn)
     conn.enable_load_extension(False)
     conn.execute("PRAGMA foreign_keys = ON")
-    conn.executescript(resources.files("engram_core").joinpath("schema.sql").read_text())
+    schema = resources.files("engram_core").joinpath("schema.sql").read_text()
+    made = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'items_fts'").fetchone()
+    if made is not None and "porter" not in made["sql"]:
+        # A word index made before stemming is replaced and refilled from the items. It is
+        # one transaction, so an upgrade that is cut short leaves the old index in place.
+        schema = (
+            "BEGIN IMMEDIATE; DROP TABLE IF EXISTS items_fts;"
+            f"{schema}"
+            "INSERT INTO items_fts (items_fts) VALUES ('rebuild'); COMMIT;"
+        )
+    try:
+        conn.executescript(schema)
+    except sqlite3.Error:
+        conn.close()
+        raise
     return conn
 
 
@@ -70,10 +97,27 @@ def latest_capture(conn: sqlite3.Connection, source: str) -> datetime | None:
     return datetime.fromisoformat(latest) if latest else None
 
 
-def search(conn: sqlite3.Connection, query: str, limit: int = 10) -> list[Item]:
-    """Return the items whose text contains every word of `query`, best match first."""
-    rows = conn.execute(_SEARCH, (_match_all_words(query), limit))
-    return [to_item(row) for row in rows]
+def search(
+    conn: sqlite3.Connection, query: str, limit: int = 10, scope: Scope = EVERYTHING
+) -> list[Hit]:
+    """Return the items in `scope` whose text has any word of `query`, best match first.
+
+    Matches are ranked by BM25, so an item with more of the words, or rarer ones, comes first.
+    """
+    words = re.findall(r"\w+", query.lower())
+    words = [word for word in words if word not in _STOP_WORDS] or words
+    if not words:
+        return []
+    params = scope_params(scope) | {"match": _match_any_word(words), "limit": limit}
+    return [
+        Hit(to_item(row), " ".join(row["excerpt"].split())) for row in conn.execute(_SEARCH, params)
+    ]
+
+
+def scope_params(scope: Scope) -> dict[str, str | None]:
+    """Return the named parameters a scoped query takes."""
+    since = scope.since.astimezone(UTC).isoformat() if scope.since else None
+    return {"source": scope.source, "since": since, "goal": scope.goal}
 
 
 def to_item(row: sqlite3.Row) -> Item:
@@ -89,6 +133,6 @@ def to_item(row: sqlite3.Row) -> Item:
     )
 
 
-def _match_all_words(query: str) -> str:
-    """Quote each word so FTS5 reads user input as plain words, not query syntax."""
-    return " ".join('"' + word.replace('"', '""') + '"' for word in query.split())
+def _match_any_word(words: Iterable[str]) -> str:
+    """Quote each word so FTS5 reads it as a plain word, not as query syntax such as OR."""
+    return " OR ".join(f'"{word}"' for word in words)

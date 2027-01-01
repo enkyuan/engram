@@ -1,5 +1,6 @@
 """Entry point for the `engram` command."""
 
+import json
 import sqlite3
 import tempfile
 import time
@@ -17,10 +18,12 @@ import engram_adapters
 from engram_adapters import gdocs, pond
 from engram_core import cards, chunks, db
 from engram_core.errors import NotConfiguredError
-from engram_pipeline import embed
+from engram_core.models import Scope
+from engram_pipeline import embed, rerank
 from engram_pipeline.chunk import chunk_new
 from engram_pipeline.digest import render
 from engram_pipeline.review import grade
+from engram_pipeline.search import search as find
 
 app = typer.Typer(help="The attic for the mind.", no_args_is_help=True)
 
@@ -68,26 +71,47 @@ def login() -> None:
 @app.command()
 def search(
     query: str,
-    meaning: Annotated[
-        bool, typer.Option("--meaning", help="Search chunks by meaning instead of items by word.")
+    reranked: Annotated[
+        bool,
+        typer.Option("--rerank", help="Have a local model read the results: slower, more exact."),
     ] = False,
-    limit: Annotated[int, typer.Option(help="The most results to show.")] = 10,
+    source: Annotated[str | None, typer.Option(help="Only items from this source.")] = None,
+    days: Annotated[int | None, typer.Option(help="Only items captured in the last DAYS.")] = None,
+    goal: Annotated[str | None, typer.Option(help="Only items that serve this goal.")] = None,
+    limit: Annotated[int, typer.Option(ge=1, help="The most results to show.")] = 10,
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Print one JSON document, for another program.")
+    ] = False,
     db_path: DbPath = HOME / "engram.db",
 ) -> None:
-    """Find items whose text contains every word of QUERY, or chunks that mean something close."""
+    """Find the items that best match QUERY, by its words and by its meaning."""
+    since = datetime.now(UTC) - timedelta(days=days) if days is not None else None
+    reranker = rerank.CrossEncoder() if reranked else None
     with closing(db.connect(db_path)) as conn:
-        if not meaning:
-            for item in db.search(conn, query, limit):
-                preview = " ".join(item.text.split())[:80]
-                typer.echo(f"{item.source}\t{item.url or '-'}\t{preview}")
-            return
-        try:
-            found = embed.search(conn, query, embed.Blink(), limit)
-        except NotConfiguredError as reason:
-            typer.echo(f"Cannot search by meaning: {reason}")
-            raise typer.Exit(1) from reason
-        for chunk in found:
-            typer.echo(f"{chunk.item.source}\t{chunk.item.url or '-'}\t{chunk.title}")
+        found = find(
+            conn,
+            query,
+            embedder=embed.Blink(),
+            reranker=reranker,
+            scope=Scope(source, since, goal),
+            limit=limit,
+        )
+    if as_json:
+        hits = [
+            {
+                "source": hit.item.source,
+                "url": hit.item.url,
+                "captured_at": hit.item.captured_at.isoformat(),
+                "excerpt": hit.excerpt,
+            }
+            for hit in found.hits
+        ]
+        typer.echo(json.dumps({"hits": hits, "skipped": found.skipped}))
+        return
+    for step in found.skipped:
+        typer.echo(f"Left out: {step}", err=True)
+    for hit in found.hits:
+        typer.echo(f"{hit.item.source}\t{hit.item.url or '-'}\t{hit.excerpt}")
 
 
 @app.command()

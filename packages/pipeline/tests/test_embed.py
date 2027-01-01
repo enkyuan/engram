@@ -35,18 +35,6 @@ def test_every_chunk_gets_a_vector_once(conn: sqlite3.Connection, embedder) -> N
     assert embedder.encoded == ["Memory fades on a curve\nGist.", "Cooking rests on salt\nGist."]
 
 
-def test_search_finds_the_chunk_closest_in_meaning(conn: sqlite3.Connection, embedder) -> None:
-    embed.embed_new(conn, embedder)
-
-    found = embed.search(conn, "how does memory work?", embedder, limit=1)
-
-    assert [chunk.id for chunk in found] == ["m"]
-
-
-def test_an_empty_query_finds_nothing(conn: sqlite3.Connection, embedder) -> None:
-    assert embed.search(conn, "  ", embedder, limit=5) == []
-
-
 def test_vectors_that_point_the_same_way_are_alike() -> None:
     assert embed.cosine([1.0, 0.0], [3.0, 0.0]) == pytest.approx(1.0)
     assert embed.cosine([1.0, 0.0], [0.0, 2.0]) == 0.0

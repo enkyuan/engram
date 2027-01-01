@@ -6,8 +6,8 @@ from datetime import UTC, datetime
 
 import sqlite_vec
 
-from engram_core.db import to_item
-from engram_core.models import Chunk, Item
+from engram_core.db import scope_params, to_item
+from engram_core.models import EVERYTHING, Chunk, Item, Scope
 
 
 def unchunked_items(conn: sqlite3.Connection, min_chars: int) -> list[Item]:
@@ -61,16 +61,39 @@ def save_vectors(conn: sqlite3.Connection, vectors: Iterable[tuple[str, Sequence
         )
 
 
-def nearest(conn: sqlite3.Connection, vector: Sequence[float], limit: int) -> list[Chunk]:
-    """Return the chunks whose vectors are closest to `vector`, closest first."""
+def nearest(
+    conn: sqlite3.Connection,
+    vector: Sequence[float],
+    limit: int,
+    scope: Scope = EVERYTHING,
+    min_likeness: float = -1.0,
+) -> list[Chunk]:
+    """Return each item's chunk that points most like `vector`, closest first.
+
+    Only chunks in `scope` count, and an item appears once, so `limit` is a number of items.
+    `min_likeness` is a cosine, from -1 to 1: chunks less like `vector` than that are left out.
+    """
+    # With a lone min(), SQLite takes the other columns from the row that holds the minimum.
     rows = conn.execute(
         """
-        SELECT chunk_items.* FROM chunk_items
+        SELECT chunk_items.*,
+               min(vec_distance_cosine(chunk_vectors.embedding, :vector)) AS distance
+        FROM chunk_items
         JOIN chunk_vectors ON chunk_vectors.chunk_id = chunk_items.chunk_id
-        WHERE chunk_vectors.embedding MATCH ? AND k = ?
-        ORDER BY chunk_vectors.distance
+        WHERE vec_distance_cosine(chunk_vectors.embedding, :vector) <= 1 - :min_likeness
+          AND (:source IS NULL OR chunk_items.source = :source)
+          AND (:since IS NULL OR chunk_items.captured_at >= :since)
+          AND (:goal IS NULL OR chunk_items.goal = :goal)
+        GROUP BY chunk_items.id
+        ORDER BY distance
+        LIMIT :limit
         """,
-        (sqlite_vec.serialize_float32(list(vector)), limit),
+        scope_params(scope)
+        | {
+            "vector": sqlite_vec.serialize_float32(list(vector)),
+            "min_likeness": min_likeness,
+            "limit": limit,
+        },
     )
     return [to_chunk(row) for row in rows]
 
