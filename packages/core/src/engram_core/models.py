@@ -36,7 +36,7 @@ class Item:
         """
         digest = content_hash(text)
         return cls(
-            id=item_id(url, digest),
+            id=item_id(source, url, digest),
             source=source,
             url=canonical_url(url) if url else None,
             content_hash=digest,

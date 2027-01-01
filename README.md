@@ -11,7 +11,7 @@ What you save ends up scattered across a dozen apps, each with its own search an
 Three ideas hold it together:
 
 - **One shape.** Each source is read by a small adapter that emits the same `Item`: the text, where it came from, and when.
-- **One store.** Items land in a single SQLite database. The same URL saved from two places is one item. When content changes, the new text replaces the old and the old version is kept.
+- **One store.** Items land in a single SQLite database. Seeing the same thing twice in a source gives one item. When content changes, the new text replaces the old and the old version is kept.
 - **Safe to rerun.** Syncing twice changes nothing, so it can run on a schedule.
 
 ## Status
