@@ -7,6 +7,7 @@ from typing import Annotated
 import typer
 
 import engram_adapters
+from engram_adapters import gdocs
 from engram_adapters.base import NotConfiguredError
 from engram_core import db
 
@@ -29,6 +30,17 @@ def sync(db_path: DbPath = DEFAULT_DB) -> None:
                 typer.echo(f"{adapter.source}: skipped ({reason})")
             else:
                 typer.echo(f"{adapter.source}: {changed} new or changed")
+
+
+@app.command()
+def login() -> None:
+    """Sign in to Google, once, so Google Docs can be synced."""
+    try:
+        gdocs.login()
+    except NotConfiguredError as reason:
+        typer.echo(f"Cannot sign in: {reason}")
+        raise typer.Exit(1) from reason
+    typer.echo("Signed in to Google.")
 
 
 @app.command()
