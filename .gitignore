@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+.ruff_cache/
+.pytest_cache/
+.import_linter_cache/
+dist/
+node_modules/
+
+# Local data and secrets never belong in the repo.
+*.db
+*.db-*
+.env

@@ -1,0 +1,41 @@
+"""Entry point for the `engram` command."""
+
+from contextlib import closing
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+import engram_adapters
+from engram_core import db
+
+app = typer.Typer(help="The attic for the mind.", no_args_is_help=True)
+
+DEFAULT_DB = Path.home() / ".engram" / "engram.db"
+
+DbPath = Annotated[Path, typer.Option("--db", envvar="ENGRAM_DB", help="The SQLite database file.")]
+
+
+@app.command()
+def sync(db_path: DbPath = DEFAULT_DB) -> None:
+    """Pull items from every registered source. Safe to rerun."""
+    if not engram_adapters.ADAPTERS:
+        typer.echo("No adapters are registered yet.")
+        return
+    with closing(db.connect(db_path)) as conn:
+        for adapter in engram_adapters.ADAPTERS:
+            changed = db.upsert_items(conn, adapter.fetch())
+            typer.echo(f"{adapter.source}: {changed} new or changed")
+
+
+@app.command()
+def search(
+    query: str,
+    limit: Annotated[int, typer.Option(help="The most results to show.")] = 10,
+    db_path: DbPath = DEFAULT_DB,
+) -> None:
+    """Find items whose text contains every word of QUERY."""
+    with closing(db.connect(db_path)) as conn:
+        for item in db.search(conn, query, limit):
+            preview = " ".join(item.text.split())[:80]
+            typer.echo(f"{item.source}\t{item.url or '-'}\t{preview}")
