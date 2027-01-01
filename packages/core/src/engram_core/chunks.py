@@ -9,16 +9,6 @@ import sqlite_vec
 from engram_core.db import to_item
 from engram_core.models import Chunk, Item
 
-# Every query that returns chunks selects these, so a chunk always carries its source item.
-CHUNK_AND_ITEM = """
-    chunks.id AS chunk_id, chunks.title, chunks.gist, chunks.goal, chunks.why,
-    chunks.question, chunks.created_at,
-    items.id, items.source, items.url, items.content_hash, items.text,
-    items.captured_at, items.method
-FROM chunks
-JOIN items ON items.id = chunks.item_id
-"""
-
 
 def unchunked_items(conn: sqlite3.Connection, min_chars: int, max_chars: int) -> list[Item]:
     """Return items never cut into chunks whose text length is within the given bounds."""
@@ -54,7 +44,7 @@ def save_chunks(conn: sqlite3.Connection, item: Item, chunks: Sequence[Chunk]) -
 def unembedded(conn: sqlite3.Connection) -> list[Chunk]:
     """Return chunks that have no vector yet."""
     rows = conn.execute(
-        f"SELECT {CHUNK_AND_ITEM} WHERE chunks.id NOT IN (SELECT chunk_id FROM chunk_vectors)"
+        "SELECT * FROM chunk_items WHERE chunk_id NOT IN (SELECT chunk_id FROM chunk_vectors)"
     )
     return [to_chunk(row) for row in rows]
 
@@ -74,9 +64,9 @@ def save_vectors(conn: sqlite3.Connection, vectors: Iterable[tuple[str, Sequence
 def nearest(conn: sqlite3.Connection, vector: Sequence[float], limit: int) -> list[Chunk]:
     """Return the chunks whose vectors are closest to `vector`, closest first."""
     rows = conn.execute(
-        f"""
-        SELECT {CHUNK_AND_ITEM}
-        JOIN chunk_vectors ON chunk_vectors.chunk_id = chunks.id
+        """
+        SELECT chunk_items.* FROM chunk_items
+        JOIN chunk_vectors ON chunk_vectors.chunk_id = chunk_items.chunk_id
         WHERE chunk_vectors.embedding MATCH ? AND k = ?
         ORDER BY chunk_vectors.distance
         """,
@@ -88,14 +78,13 @@ def nearest(conn: sqlite3.Connection, vector: Sequence[float], limit: int) -> li
 def created_since(conn: sqlite3.Connection, since: datetime) -> list[Chunk]:
     """Return chunks made at or after `since`, oldest first."""
     rows = conn.execute(
-        f"SELECT {CHUNK_AND_ITEM} WHERE chunks.created_at >= ? ORDER BY chunks.created_at",
-        (_utc(since),),
+        "SELECT * FROM chunk_items WHERE created_at >= ? ORDER BY created_at", (_utc(since),)
     )
     return [to_chunk(row) for row in rows]
 
 
 def to_chunk(row: sqlite3.Row) -> Chunk:
-    """Build a Chunk, with its item, from a row selected with CHUNK_AND_ITEM."""
+    """Build a Chunk, with its item, from a row of the chunk_items view."""
     return Chunk(
         id=row["chunk_id"],
         item=to_item(row),

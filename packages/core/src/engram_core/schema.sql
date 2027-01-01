@@ -67,6 +67,16 @@ CREATE TABLE IF NOT EXISTS chunks (
 
 CREATE INDEX IF NOT EXISTS chunks_item ON chunks (item_id);
 
+-- Every chunk beside the item it was cut from, so a chunk is always read with its source.
+CREATE VIEW IF NOT EXISTS chunk_items AS
+SELECT
+    chunks.id AS chunk_id, chunks.title, chunks.gist, chunks.goal, chunks.why,
+    chunks.question, chunks.created_at,
+    items.id, items.source, items.url, items.content_hash, items.text,
+    items.captured_at, items.method
+FROM chunks
+JOIN items ON items.id = chunks.item_id;
+
 -- Items that have been cut into chunks, including those that yielded none,
 -- and the content they had at the time. Each item is cut once.
 CREATE TABLE IF NOT EXISTS chunked_items (

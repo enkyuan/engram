@@ -3,18 +3,18 @@
 import sqlite3
 from datetime import UTC, datetime
 
-from engram_core.chunks import CHUNK_AND_ITEM, to_chunk
+from engram_core.chunks import to_chunk
 from engram_core.models import Chunk
 
 
 def due(conn: sqlite3.Connection, now: datetime) -> list[Chunk]:
     """Return chunks with a question that are due for review, never-reviewed ones first."""
     rows = conn.execute(
-        f"""
-        SELECT {CHUNK_AND_ITEM}
-        LEFT JOIN cards ON cards.chunk_id = chunks.id
-        WHERE chunks.question IS NOT NULL AND (cards.due IS NULL OR cards.due <= ?)
-        ORDER BY cards.due, chunks.created_at
+        """
+        SELECT chunk_items.* FROM chunk_items
+        LEFT JOIN cards ON cards.chunk_id = chunk_items.chunk_id
+        WHERE chunk_items.question IS NOT NULL AND (cards.due IS NULL OR cards.due <= ?)
+        ORDER BY cards.due, chunk_items.created_at
         """,
         (_utc(now),),
     )
