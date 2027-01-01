@@ -16,8 +16,9 @@ ls:
     .dir: snake_case | PascalCase
     .php: PascalCase
 
-  # The package: importable snake_case names only, and nothing test-shaped.
-  engram:
+  # The package (it imports as `engram`): importable snake_case names only, and nothing
+  # test-shaped.
+  src:
     .dir: regex:!(tests?|.*[^a-z0-9_].*)
     .py: regex:!(test_.*|.*_test|[0-9].*|.*[^a-z0-9_].*)
 
@@ -29,6 +30,7 @@ ls:
 ignore:
   - .git
   - .avrea
+  - .pkg
   - .venv
   - .ruff_cache
   - .pytest_cache
