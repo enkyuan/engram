@@ -18,7 +18,8 @@ from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 
-from engram_adapters.base import NotConfiguredError, setting
+from engram_adapters.base import setting
+from engram_core.errors import NotConfiguredError
 from engram_core.models import Item
 
 CLIENT_FILE = Path.home() / ".engram" / "google-client.json"

@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from engram_adapters.base import NotConfiguredError
 from engram_adapters.pond import Pond
+from engram_core.errors import NotConfiguredError
 
 # The shape Pond 2.13 writes for a bookmarked post (info schema 4), trimmed to what is read.
 TWEET = {

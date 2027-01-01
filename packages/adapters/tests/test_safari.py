@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from engram_adapters.base import NotConfiguredError
 from engram_adapters.safari import SafariCloudTabs, SafariReadingList, SafariTabs
+from engram_core.errors import NotConfiguredError
 
 
 def test_tabs_become_items_and_non_web_tabs_are_left_out() -> None:

@@ -4,8 +4,8 @@ import httpx
 import pytest
 
 from engram_adapters import craft
-from engram_adapters.base import NotConfiguredError
 from engram_adapters.craft import Craft
+from engram_core.errors import NotConfiguredError
 
 BASE = "https://connect.craft.do/links/SECRET/api/v1"
 

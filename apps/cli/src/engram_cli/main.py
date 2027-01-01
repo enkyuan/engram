@@ -8,8 +8,8 @@ import typer
 
 import engram_adapters
 from engram_adapters import gdocs
-from engram_adapters.base import NotConfiguredError
 from engram_core import db
+from engram_core.errors import NotConfiguredError
 
 app = typer.Typer(help="The attic for the mind.", no_args_is_help=True)
 

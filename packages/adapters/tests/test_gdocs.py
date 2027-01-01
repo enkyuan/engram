@@ -5,8 +5,8 @@ import httpx
 import pytest
 
 from engram_adapters import gdocs
-from engram_adapters.base import NotConfiguredError
 from engram_adapters.gdocs import GoogleDocs
+from engram_core.errors import NotConfiguredError
 
 API = "https://www.googleapis.com/drive/v3"
 

@@ -5,11 +5,8 @@ from collections.abc import Iterable
 from datetime import datetime
 from typing import Protocol
 
+from engram_core.errors import NotConfiguredError
 from engram_core.models import Item
-
-
-class NotConfiguredError(Exception):
-    """The adapter cannot run on this machine yet. The message says what would fix it."""
 
 
 def setting(name: str) -> str:

@@ -11,7 +11,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 
-from engram_adapters.base import NotConfiguredError
+from engram_core.errors import NotConfiguredError
 from engram_core.models import Item
 
 DEFAULT_LIBRARY = Path.home() / "Pond" / "My Pond.pond"

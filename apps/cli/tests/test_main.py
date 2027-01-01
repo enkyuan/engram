@@ -6,8 +6,8 @@ import pytest
 from typer.testing import CliRunner
 
 import engram_adapters
-from engram_adapters.base import NotConfiguredError
 from engram_cli.main import app
+from engram_core.errors import NotConfiguredError
 from engram_core.models import Item
 
 runner = CliRunner()

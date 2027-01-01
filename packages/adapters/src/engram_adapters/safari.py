@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
 
-from engram_adapters.base import NotConfiguredError
+from engram_core.errors import NotConfiguredError
 from engram_core.models import Item
 
 SAFARI = Path.home() / "Library" / "Safari"
