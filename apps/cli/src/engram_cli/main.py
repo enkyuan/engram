@@ -28,20 +28,13 @@ DbPath = Annotated[Path, typer.Option("--db", envvar="ENGRAM_DB", help="The SQLi
 GoalsPath = Annotated[
     Path, typer.Option("--goals", envvar="ENGRAM_GOALS", help="The file that lists your goals.")
 ]
-ChunkLimit = Annotated[
-    int, typer.Option(help="The most items to cut into chunks in one run. Each is one request.")
-]
 
 
 @app.command()
-def sync(
-    db_path: DbPath = HOME / "engram.db",
-    goals: GoalsPath = HOME / "goals.md",
-    chunk_limit: ChunkLimit = 100,
-) -> None:
+def sync(db_path: DbPath = HOME / "engram.db", goals: GoalsPath = HOME / "goals.md") -> None:
     """Pull new items, cut them into chunks and index the chunks. Safe to rerun."""
     with closing(db.connect(db_path)) as conn:
-        succeeded = _sync(conn, goals, chunk_limit)
+        succeeded = _sync(conn, goals)
     if not succeeded:
         raise typer.Exit(1)
 
@@ -51,7 +44,6 @@ def watch(
     every: Annotated[int, typer.Option(help="Also sync this often, in minutes.")] = 30,
     db_path: DbPath = HOME / "engram.db",
     goals: GoalsPath = HOME / "goals.md",
-    chunk_limit: ChunkLimit = 100,
 ) -> None:
     """Sync now, then whenever the Pond library changes and every EVERY minutes."""
     library = pond.library_path()
@@ -59,9 +51,9 @@ def watch(
         typer.echo(f"Nothing to watch: no Pond library at {library}")
         raise typer.Exit(1)
     with closing(db.connect(db_path)) as conn:
-        _sync(conn, goals, chunk_limit)
+        _sync(conn, goals)
         for _ in watchfiles.watch(library, rust_timeout=every * 60_000, yield_on_timeout=True):
-            _sync(conn, goals, chunk_limit)
+            _sync(conn, goals)
 
 
 @app.command()
@@ -92,7 +84,7 @@ def search(
                 typer.echo(f"{item.source}\t{item.url or '-'}\t{preview}")
             return
         try:
-            found = embed.search(conn, query, embed.BgeSmall(), limit)
+            found = embed.search(conn, query, embed.Blink(), limit)
         except NotConfiguredError as reason:
             typer.echo(f"Cannot search by meaning: {reason}")
             raise typer.Exit(1) from reason
@@ -143,12 +135,13 @@ def review(
             typer.echo(f"Next review: {next_due.astimezone():%Y-%m-%d %H:%M}")
 
 
-def _sync(conn: sqlite3.Connection, goals: Path, chunk_limit: int) -> bool:
+def _sync(conn: sqlite3.Connection, goals: Path) -> bool:
     """Run every stage in order. Return False if any of them failed."""
+    embedder = embed.Blink()  # loaded by the first stage that has work for it
     stages: list[tuple[str, Callable[[], str]]] = [
         *((adapter.source, partial(_pull, conn, adapter)) for adapter in engram_adapters.ADAPTERS),
-        ("chunks", partial(_cut, conn, goals, chunk_limit)),
-        ("vectors", partial(_index, conn)),
+        ("chunks", lambda: f"{chunk_new(conn, goals, embedder)} new"),
+        ("vectors", lambda: f"{embed.embed_new(conn, embedder)} new"),
     ]
     results = [_stage(name, run) for name, run in stages]  # every stage, even after a failure
     return all(results)
@@ -170,12 +163,3 @@ def _stage(name: str, run: Callable[[], str]) -> bool:
 def _pull(conn: sqlite3.Connection, adapter: engram_adapters.Adapter) -> str:
     since = db.latest_capture(conn, adapter.source)
     return f"{db.upsert_items(conn, adapter.fetch(since))} new or changed"
-
-
-def _cut(conn: sqlite3.Connection, goals: Path, limit: int) -> str:
-    made, waiting = chunk_new(conn, goals, limit=limit)
-    return f"{made} new" + (f", {waiting} items waiting" if waiting else "")
-
-
-def _index(conn: sqlite3.Connection) -> str:
-    return f"{embed.embed_new(conn, embed.BgeSmall())} new"

@@ -9,8 +9,7 @@ SINCE, UNTIL = date(2026, 12, 25), date(2027, 1, 1)
 
 def a_chunk(title: str, goal: str | None, url: str | None = "https://example.com/a") -> Chunk:
     item = Item.capture(source="pond", url=url, text="text", captured_at=NOW, method="test")
-    why = "It saves time." if goal else None
-    return Chunk(title, item, title, "The gist.", goal, why, "What is it?", NOW)
+    return Chunk(title, item, title, "The gist.", goal, "What is it?", NOW)
 
 
 def test_chunks_are_grouped_by_goal_with_their_source() -> None:
@@ -25,7 +24,6 @@ def test_chunks_are_grouped_by_goal_with_their_source() -> None:
         "",
         "The gist.",
         "",
-        "- Why: It saves time.",
         "- Recall: What is it?",
         "- Source: [pond](https://example.com/a), saved 2027-01-01",
     ]

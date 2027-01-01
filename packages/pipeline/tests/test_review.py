@@ -23,7 +23,7 @@ def conn(tmp_path: Path) -> Iterator[sqlite3.Connection]:
 def chunk(conn: sqlite3.Connection) -> Chunk:
     item = Item.capture(source="test", url=None, text="notes", captured_at=NOW, method="test")
     db.upsert_items(conn, [item])
-    made = Chunk("c1", item, "A claim", "Gist.", None, None, "What is claimed?", NOW)
+    made = Chunk("c1", item, "A claim", "Gist.", None, "What is claimed?", NOW)
     chunks.save_chunks(conn, item, [made])
     return made
 

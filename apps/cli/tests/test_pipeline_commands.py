@@ -8,8 +8,7 @@ from typer.testing import CliRunner
 
 import engram_adapters
 from engram_cli import main
-from engram_core import chunks
-from engram_core.models import Chunk, Item
+from engram_core.models import Item
 
 runner = CliRunner()
 NOW = datetime.now(UTC)
@@ -26,30 +25,13 @@ class OneNote:
         yield Item.capture(
             source=self.source,
             url="https://example.com/spacing",
-            text="Spacing reviews out over days beats cramming them together.",
+            text=(
+                "Spaced reviews beat cramming. Reviews spread over days are remembered "
+                "longer than the same reviews in one sitting."
+            ),
             captured_at=NOW,
             method="test",
         )
-
-
-def cut_without_claude(
-    conn: sqlite3.Connection, goals_file: Path, *, limit: int
-) -> tuple[int, int]:
-    """Stands in for the Claude request: one fixed chunk per waiting item."""
-    waiting = chunks.unchunked_items(conn, 1, 10_000)
-    for item in waiting:
-        chunk = Chunk(
-            id=f"chunk-{item.id}",
-            item=item,
-            title="Spaced reviews beat cramming",
-            gist="Reviews spread over days are remembered longer.",
-            goal="Learn faster",
-            why="The same recall for less study time.",
-            question="Why space reviews out?",
-            created_at=NOW,
-        )
-        chunks.save_chunks(conn, item, [chunk])
-    return len(waiting), 0
 
 
 @pytest.fixture
@@ -57,8 +39,10 @@ def db_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A database that one sync has filled with an item, its chunk and the chunk's vector."""
     path = tmp_path / "engram.db"
     monkeypatch.setenv("ENGRAM_DB", str(path))
+    goals = tmp_path / "goals.md"
+    goals.write_text("Learn faster\n", encoding="utf-8")
+    monkeypatch.setenv("ENGRAM_GOALS", str(goals))
     monkeypatch.setattr(engram_adapters, "ADAPTERS", (OneNote(),))
-    monkeypatch.setattr(main, "chunk_new", cut_without_claude)
     result = runner.invoke(main.app, ["sync"])
     assert result.exit_code == 0, result.output
     assert "chunks: 1 new" in result.output
@@ -90,14 +74,14 @@ def test_a_second_sync_makes_nothing_new(db_path: Path) -> None:
 def test_search_by_meaning_lists_chunks(db_path: Path) -> None:
     result = runner.invoke(main.app, ["search", "--meaning", "how should I study?"])
 
-    assert result.output == "notes\thttps://example.com/spacing\tSpaced reviews beat cramming\n"
+    assert result.output == "notes\thttps://example.com/spacing\tSpaced reviews beat cramming.\n"
 
 
 def test_digest_prints_recent_chunks_under_their_goal(db_path: Path) -> None:
     result = runner.invoke(main.app, ["digest"])
 
     assert "## Learn faster" in result.output
-    assert "### Spaced reviews beat cramming" in result.output
+    assert "### Spaced reviews beat cramming." in result.output
 
 
 def test_digest_can_be_written_into_a_vault(db_path: Path, tmp_path: Path) -> None:
@@ -107,14 +91,14 @@ def test_digest_can_be_written_into_a_vault(db_path: Path, tmp_path: Path) -> No
 
     [page] = (vault / "digests").glob("*.md")
     assert f"Wrote {page}" in result.output
-    assert "### Spaced reviews beat cramming" in page.read_text(encoding="utf-8")
+    assert "### Spaced reviews beat cramming." in page.read_text(encoding="utf-8")
 
 
 def test_review_asks_what_is_due_and_then_schedules_it(db_path: Path) -> None:
     first = runner.invoke(main.app, ["review"], input="\ny\n")
 
-    assert "[1/1] Why space reviews out?" in first.output
-    assert "Spaced reviews beat cramming" in first.output
+    assert "[1/1] _____ reviews beat cramming." in first.output
+    assert "Spaced reviews beat cramming." in first.output
     assert "Next review: " in first.output
 
     second = runner.invoke(main.app, ["review"])
@@ -156,14 +140,14 @@ def test_watch_syncs_at_the_start_and_after_every_change(
 def test_a_failing_stage_is_reported_and_the_later_ones_still_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def no_network(conn: sqlite3.Connection, goals_file: Path, *, limit: int) -> tuple[int, int]:
-        raise ConnectionError("the network is down")
+    def no_disk(conn: sqlite3.Connection, goals_file: Path, embedder: object) -> int:
+        raise OSError("the disk is full")
 
     monkeypatch.setattr(engram_adapters, "ADAPTERS", (OneNote(),))
-    monkeypatch.setattr(main, "chunk_new", no_network)
+    monkeypatch.setattr(main, "chunk_new", no_disk)
 
     result = runner.invoke(main.app, ["sync", "--db", str(tmp_path / "engram.db")])
 
     assert result.exit_code == 1
-    assert "chunks: failed (the network is down)" in result.output
+    assert "chunks: failed (the disk is full)" in result.output
     assert "vectors: 0 new" in result.output

@@ -30,8 +30,6 @@ def _entry(chunk: Chunk) -> list[str]:
     saved = item.captured_at.date().isoformat()
     source = f"[{item.source}]({item.url})" if item.url else item.source
     lines = [f"### {chunk.title}", "", chunk.gist, ""]
-    if chunk.why:
-        lines += [f"- Why: {chunk.why}"]
     if chunk.question:
         lines += [f"- Recall: {chunk.question}"]
     return [*lines, f"- Source: {source}, saved {saved}", ""]

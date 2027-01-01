@@ -1,25 +1,23 @@
-import json
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
-import anthropic
-import httpx2
 import pytest
 
 from engram_core import chunks, db
 from engram_core.errors import NotConfiguredError
-from engram_core.models import Item
+from engram_core.models import Chunk, Item
 from engram_pipeline import chunk
 
-DRAFT = {
-    "title": "Spaced reviews beat cramming",
-    "gist": "Reviews spread over days are remembered longer than the same reviews in one sitting.",
-    "goal": "Learn faster",
-    "why": "The same recall for less study time.",
-    "question": "Why space reviews out?",
-}
+SPACING = (
+    "# Notes on studying\n\n"
+    "Spaced reviews beat cramming for memory. "
+    "I read this on a long train ride last autumn. "
+    "Reviews fight forgetting when they are spread over days. "
+    "The author also mentions coffee more often than seems necessary."
+)
+COOKING = "Salt early, and cooking gets easier. " + "Most kitchens are too warm in the summer. " * 3
 
 
 @pytest.fixture
@@ -32,189 +30,129 @@ def conn(tmp_path: Path) -> Iterator[sqlite3.Connection]:
 @pytest.fixture
 def goals(tmp_path: Path) -> Path:
     path = tmp_path / "goals.md"
-    path.write_text("- Learn faster\n", encoding="utf-8")
+    path.write_text("# Goals\n\n- Learn with spaced reviews and less cramming\n", encoding="utf-8")
     return path
 
 
-def an_item(name: str = "spacing") -> Item:
-    return Item.capture(
+def saved(conn: sqlite3.Connection, text: str, name: str = "a") -> Item:
+    item = Item.capture(
         source="test",
         url=f"https://example.com/{name}",
-        text=f"{name}: " + "Spacing reviews out over days beats cramming them together. " * 3,
+        text=text,
         captured_at=datetime(2027, 1, 1, tzinfo=UTC),
         method="test",
     )
-
-
-def claude(
-    reply: Callable[[dict], httpx2.Response], requests: list[dict] | None = None
-) -> anthropic.Anthropic:
-    """A real client whose requests are answered by `reply` instead of the network."""
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        body = json.loads(request.content)
-        if requests is not None:
-            requests.append(body)
-        return reply(body)
-
-    return anthropic.Anthropic(
-        api_key="test",
-        max_retries=0,
-        http_client=anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(handler)),
-    )
-
-
-def message(drafts: list[dict], stop_reason: str = "end_turn") -> httpx2.Response:
-    return httpx2.Response(
-        200,
-        json={
-            "id": "msg_test",
-            "type": "message",
-            "role": "assistant",
-            "model": "claude-opus-5-6",
-            "content": [{"type": "text", "text": json.dumps({"chunks": drafts})}],
-            "stop_reason": stop_reason,
-            "stop_sequence": None,
-            "usage": {"input_tokens": 1, "output_tokens": 1},
-        },
-    )
-
-
-def error(status: int, kind: str) -> httpx2.Response:
-    return httpx2.Response(status, json={"type": "error", "error": {"type": kind, "message": "no"}})
-
-
-def test_an_item_becomes_chunks_tied_to_a_goal(conn: sqlite3.Connection, goals: Path) -> None:
-    item = an_item()
     db.upsert_items(conn, [item])
-    requests: list[dict] = []
-
-    made, waiting = chunk.chunk_new(
-        conn, goals, limit=10, client=claude(lambda _: message([DRAFT]), requests)
-    )
-
-    assert (made, waiting) == (1, 0)
-    [saved] = chunks.unembedded(conn)
-    assert (saved.title, saved.goal, saved.question) == (
-        DRAFT["title"],
-        DRAFT["goal"],
-        DRAFT["question"],
-    )
-    assert saved.item == item
-    [request] = requests
-    assert request["messages"] == [{"role": "user", "content": item.text}]
-    assert "- Learn faster" in request["system"][0]["text"]
-    assert request["output_config"]["format"]["type"] == "json_schema"
+    return item
 
 
-def test_rerunning_asks_nothing_new(conn: sqlite3.Connection, goals: Path) -> None:
-    db.upsert_items(conn, [an_item()])
-    requests: list[dict] = []
-    client = claude(lambda _: message([DRAFT]), requests)
-
-    chunk.chunk_new(conn, goals, limit=10, client=client)
-    again = chunk.chunk_new(conn, goals, limit=10, client=client)
-
-    assert again == (0, 0)
-    assert len(requests) == 1
+def all_chunks(conn: sqlite3.Connection) -> list[Chunk]:
+    return chunks.created_since(conn, datetime(2000, 1, 1, tzinfo=UTC))
 
 
-def test_an_item_with_nothing_worth_keeping_is_done_without_chunks(
-    conn: sqlite3.Connection, goals: Path
+def test_a_chunk_is_titled_by_the_sentence_that_says_the_most(
+    conn: sqlite3.Connection, goals: Path, embedder
 ) -> None:
-    db.upsert_items(conn, [an_item()])
+    item = saved(conn, SPACING)
 
-    result = chunk.chunk_new(conn, goals, limit=10, client=claude(lambda _: message([])))
+    assert chunk.chunk_new(conn, goals, embedder) == 1
 
-    assert result == (0, 0)
-    assert chunks.unchunked_items(conn, chunk.MIN_CHARS, chunk.MAX_CHARS) == []
-
-
-def test_the_limit_leaves_the_rest_for_the_next_run(conn: sqlite3.Connection, goals: Path) -> None:
-    db.upsert_items(conn, [an_item("one"), an_item("two"), an_item("three")])
-
-    result = chunk.chunk_new(conn, goals, limit=2, client=claude(lambda _: message([DRAFT])))
-
-    assert result == (2, 1)
+    [made] = all_chunks(conn)
+    assert made.item == item
+    assert made.title == "Spaced reviews beat cramming for memory."
 
 
-def test_without_goals_nothing_is_sent(conn: sqlite3.Connection, tmp_path: Path) -> None:
-    db.upsert_items(conn, [an_item()])
-    requests: list[dict] = []
-
-    with pytest.raises(NotConfiguredError, match="write your goals"):
-        chunk.chunk_new(
-            conn, tmp_path / "missing.md", limit=10, client=claude(lambda _: message([]), requests)
-        )
-
-    assert requests == []
-
-
-def test_a_rejected_sign_in_is_reported_as_not_set_up(
-    conn: sqlite3.Connection, goals: Path
+def test_the_gist_keeps_the_key_sentences_in_their_order(
+    conn: sqlite3.Connection, goals: Path, embedder
 ) -> None:
-    db.upsert_items(conn, [an_item()])
-    client = claude(lambda _: error(401, "authentication_error"))
+    saved(conn, SPACING)
 
-    with pytest.raises(NotConfiguredError, match="sign-in"):
-        chunk.chunk_new(conn, goals, limit=10, client=client)
+    chunk.chunk_new(conn, goals, embedder)
+
+    [made] = all_chunks(conn)
+    assert made.gist.startswith("Spaced reviews beat cramming for memory. ")
+    assert "Reviews fight forgetting when they are spread over days." in made.gist
+    assert "Notes on studying" not in made.gist  # a heading is a label, not a claim
+    assert len(chunk._sentences(made.gist)) == chunk.GIST_SENTENCES
 
 
-def test_missing_credentials_are_reported_as_not_set_up(
-    conn: sqlite3.Connection, goals: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_a_chunk_that_serves_a_goal_gets_a_question_with_its_key_word_blanked(
+    conn: sqlite3.Connection, goals: Path, embedder
 ) -> None:
-    db.upsert_items(conn, [an_item()])
-    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("HOME", str(tmp_path))  # no saved `ant` profile either
+    saved(conn, "Spaced study works. " * 2 + "Cramming is a poor way to study for an exam. " * 3)
 
-    with pytest.raises(NotConfiguredError, match="ant auth login"):
-        chunk.chunk_new(conn, goals, limit=10)
+    chunk.chunk_new(conn, goals, embedder)
+
+    [made] = all_chunks(conn)
+    assert made.goal == "Learn with spaced reviews and less cramming"
+    assert made.title == "Cramming is a poor way to study for an exam."
+    assert made.question == "_____ is a poor way to study for an exam."
 
 
-@pytest.mark.parametrize(
-    ("status", "kind"), [(529, "overloaded_error"), (400, "invalid_request_error")]
-)
-def test_an_api_error_stops_the_run_and_keeps_the_items_waiting(
-    conn: sqlite3.Connection, goals: Path, status: int, kind: str
+def test_a_chunk_that_serves_no_goal_has_no_question(
+    conn: sqlite3.Connection, goals: Path, embedder
 ) -> None:
-    db.upsert_items(conn, [an_item("one"), an_item("two")])
-    requests: list[dict] = []
+    saved(conn, COOKING)
 
-    result = chunk.chunk_new(
-        conn, goals, limit=10, client=claude(lambda _: error(status, kind), requests)
-    )
+    chunk.chunk_new(conn, goals, embedder)
 
-    assert result == (0, 2)
-    assert len(requests) == 1
-
-
-def test_two_ideas_with_the_same_title_are_both_kept(conn: sqlite3.Connection, goals: Path) -> None:
-    db.upsert_items(conn, [an_item()])
-
-    result = chunk.chunk_new(
-        conn, goals, limit=10, client=claude(lambda _: message([DRAFT, DRAFT]))
-    )
-
-    assert result == (2, 0)
+    [made] = all_chunks(conn)
+    assert made.title == "Salt early, and cooking gets easier."
+    assert made.goal is None
+    assert made.question is None
 
 
-def test_a_cut_off_reply_leaves_the_item_for_the_next_run(
-    conn: sqlite3.Connection, goals: Path
+def test_a_long_item_is_cut_where_its_structure_breaks(
+    conn: sqlite3.Connection, goals: Path, embedder
 ) -> None:
-    db.upsert_items(conn, [an_item()])
-    client = claude(lambda _: message([DRAFT], stop_reason="schema_enforcement_failed"))
+    study = "Spaced reviews beat cramming every single time. " * 15
+    kitchen = "Salt early, and cooking gets easier for everyone. " * 15
+    saved(conn, f"{study}\n\n{kitchen}")
 
-    result = chunk.chunk_new(conn, goals, limit=10, client=client)
+    assert chunk.chunk_new(conn, goals, embedder) == 2
 
-    assert result == (0, 1)
+    first, second = all_chunks(conn)
+    assert (first.goal, second.goal) == ("Learn with spaced reviews and less cramming", None)
+    assert first.id != second.id
 
 
-def test_a_declined_item_is_done_without_chunks(conn: sqlite3.Connection, goals: Path) -> None:
-    db.upsert_items(conn, [an_item()])
+def test_each_item_is_cut_once(conn: sqlite3.Connection, goals: Path, embedder) -> None:
+    saved(conn, SPACING)
 
-    result = chunk.chunk_new(
-        conn, goals, limit=10, client=claude(lambda _: message([], stop_reason="refusal"))
-    )
+    assert chunk.chunk_new(conn, goals, embedder) == 1
+    assert chunk.chunk_new(conn, goals, embedder) == 0
 
-    assert result == (0, 0)
+
+def test_an_item_with_too_little_text_is_left_alone(
+    conn: sqlite3.Connection, goals: Path, embedder
+) -> None:
+    saved(conn, "A tab title")
+
+    assert chunk.chunk_new(conn, goals, embedder) == 0
+    assert embedder.encoded == []
+
+
+def test_text_with_no_full_sentence_is_kept_whole(
+    conn: sqlite3.Connection, goals: Path, embedder
+) -> None:
+    saved(conn, "\n".join(["- spaced reviews", "- less cramming", "- more sleep"] * 4))
+
+    chunk.chunk_new(conn, goals, embedder)
+
+    [made] = all_chunks(conn)
+    assert made.title.startswith("- spaced reviews - less cramming - more sleep")
+
+
+@pytest.mark.parametrize("content", [None, "", "\n# \n- \n"])
+def test_nothing_is_cut_until_goals_are_written(
+    conn: sqlite3.Connection, tmp_path: Path, embedder, content: str | None
+) -> None:
+    saved(conn, SPACING)
+    goals = tmp_path / "goals.md"
+    if content is not None:
+        goals.write_text(content, encoding="utf-8")
+
+    with pytest.raises(NotConfiguredError, match=r"write your goals in .*goals\.md"):
+        chunk.chunk_new(conn, goals, embedder)
+    assert embedder.encoded == []
+    assert all_chunks(conn) == []

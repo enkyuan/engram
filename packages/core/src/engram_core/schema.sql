@@ -60,7 +60,6 @@ CREATE TABLE IF NOT EXISTS chunks (
     title      TEXT NOT NULL,
     gist       TEXT NOT NULL,
     goal       TEXT,
-    why        TEXT,
     question   TEXT,
     created_at TEXT NOT NULL
 );
@@ -70,7 +69,7 @@ CREATE INDEX IF NOT EXISTS chunks_item ON chunks (item_id);
 -- Every chunk beside the item it was cut from, so a chunk is always read with its source.
 CREATE VIEW IF NOT EXISTS chunk_items AS
 SELECT
-    chunks.id AS chunk_id, chunks.title, chunks.gist, chunks.goal, chunks.why,
+    chunks.id AS chunk_id, chunks.title, chunks.gist, chunks.goal,
     chunks.question, chunks.created_at,
     items.id, items.source, items.url, items.content_hash, items.text,
     items.captured_at, items.method
@@ -84,9 +83,9 @@ CREATE TABLE IF NOT EXISTS chunked_items (
     content_hash TEXT NOT NULL
 );
 
--- One embedding per chunk, for search by meaning (bge-small has 384 dimensions).
+-- One embedding per chunk, for search by meaning (blink-8M has 256 dimensions).
 CREATE VIRTUAL TABLE IF NOT EXISTS chunk_vectors
-USING vec0 (chunk_id TEXT PRIMARY KEY, embedding FLOAT[384]);
+USING vec0 (chunk_id TEXT PRIMARY KEY, embedding FLOAT[256]);
 
 -- Review state for chunks that have a question. A chunk with no row has never been reviewed.
 CREATE TABLE IF NOT EXISTS cards (

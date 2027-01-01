@@ -10,16 +10,16 @@ from engram_core.db import to_item
 from engram_core.models import Chunk, Item
 
 
-def unchunked_items(conn: sqlite3.Connection, min_chars: int, max_chars: int) -> list[Item]:
-    """Return items never cut into chunks whose text length is within the given bounds."""
+def unchunked_items(conn: sqlite3.Connection, min_chars: int) -> list[Item]:
+    """Return items never cut into chunks whose text is at least `min_chars` long."""
     rows = conn.execute(
         """
         SELECT items.* FROM items
         LEFT JOIN chunked_items ON chunked_items.item_id = items.id
-        WHERE chunked_items.item_id IS NULL AND length(items.text) BETWEEN ? AND ?
+        WHERE chunked_items.item_id IS NULL AND length(items.text) >= ?
         ORDER BY items.captured_at
         """,
-        (min_chars, max_chars),
+        (min_chars,),
     )
     return [to_item(row) for row in rows]
 
@@ -28,10 +28,10 @@ def save_chunks(conn: sqlite3.Connection, item: Item, chunks: Sequence[Chunk]) -
     """Store an item's chunks and mark the item as done, even when it yielded none."""
     with conn:
         conn.executemany(
-            "INSERT INTO chunks (id, item_id, title, gist, goal, why, question, created_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO chunks (id, item_id, title, gist, goal, question, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
             [
-                (c.id, item.id, c.title, c.gist, c.goal, c.why, c.question, _utc(c.created_at))
+                (c.id, item.id, c.title, c.gist, c.goal, c.question, _utc(c.created_at))
                 for c in chunks
             ],
         )
@@ -91,7 +91,6 @@ def to_chunk(row: sqlite3.Row) -> Chunk:
         title=row["title"],
         gist=row["gist"],
         goal=row["goal"],
-        why=row["why"],
         question=row["question"],
         created_at=datetime.fromisoformat(row["created_at"]),
     )

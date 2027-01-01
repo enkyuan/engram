@@ -37,24 +37,23 @@ def a_chunk(
         title="Spaced reviews beat cramming",
         gist="Reviews spread over days are remembered longer.",
         goal="Learn faster",
-        why="Less time for the same recall.",
         question=question,
         created_at=NOW,
     )
 
 
 def vector(*leading: float) -> list[float]:
-    return [*leading, *[0.0] * (384 - len(leading))]
+    return [*leading, *[0.0] * (256 - len(leading))]
 
 
 def test_an_item_waits_to_be_cut_until_its_chunks_are_saved(conn: sqlite3.Connection) -> None:
     item = an_item()
     db.upsert_items(conn, [item])
-    assert chunks.unchunked_items(conn, 10, 1000) == [item]
+    assert chunks.unchunked_items(conn, 10) == [item]
 
     chunks.save_chunks(conn, item, [a_chunk(item)])
 
-    assert chunks.unchunked_items(conn, 10, 1000) == []
+    assert chunks.unchunked_items(conn, 10) == []
 
 
 def test_an_item_that_yields_no_chunks_is_not_cut_again(conn: sqlite3.Connection) -> None:
@@ -63,13 +62,13 @@ def test_an_item_that_yields_no_chunks_is_not_cut_again(conn: sqlite3.Connection
 
     chunks.save_chunks(conn, item, [])
 
-    assert chunks.unchunked_items(conn, 10, 1000) == []
+    assert chunks.unchunked_items(conn, 10) == []
 
 
-def test_items_with_too_little_or_too_much_text_are_never_offered(conn: sqlite3.Connection) -> None:
-    db.upsert_items(conn, [an_item("A tab title"), an_item("A whole book. " * 10)])
+def test_items_with_too_little_text_are_never_offered(conn: sqlite3.Connection) -> None:
+    db.upsert_items(conn, [an_item("A tab title")])
 
-    assert chunks.unchunked_items(conn, 20, 100) == []
+    assert chunks.unchunked_items(conn, 20) == []
 
 
 def test_a_chunk_comes_back_with_its_item(conn: sqlite3.Connection) -> None:

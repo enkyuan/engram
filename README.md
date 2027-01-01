@@ -2,7 +2,7 @@
 
 The attic for the mind.
 
-engram is a local knowledge store. It pulls what you read and write (bookmarks, notes, documents, transcripts) out of the apps they live in and into one SQLite file on your machine, where it is deduplicated, versioned and searchable. It then cuts each item into a few ideas tied to your goals, and brings the ones worth remembering back for review on a schedule.
+engram is a local knowledge store. It pulls what you read and write (bookmarks, notes, documents, transcripts) out of the apps they live in and into one SQLite file on your machine, where it is deduplicated, versioned and searchable. It then cuts each item into chunks tied to your goals, and brings the ones worth remembering back for review on a schedule. Everything runs on your machine: no hosted model reads what you save.
 
 ## Why
 
@@ -13,11 +13,11 @@ Three ideas hold it together:
 - **One shape.** Each source is read by a small adapter that emits the same `Item`: the text, where it came from, and when.
 - **One store.** Items land in a single SQLite database. Seeing the same thing twice in a source gives one item. When content changes, the new text replaces the old and the old version is kept.
 - **Safe to rerun.** Syncing twice changes nothing, so it can run on a schedule.
-- **Keep what matters.** An archive is not memory. Each item is cut into chunks: one idea each, stated as a claim, tied to one of your goals, with a question you could answer from memory. Chunks with a question come back for review just before you would forget them.
+- **Keep what matters.** An archive is not memory. Each item is cut into chunks: one idea each, titled by its key sentence and tied to one of your goals where it fits. Chunks that serve a goal get a question and come back for review just before you would forget them.
 
 ## Status
 
-Early. Everything below works and is tested, but against sample data and stand-ins: the source adapters have not yet run against live accounts, chunking has not yet run against the live Claude API, and search by meaning has not yet run with the real embedding model.
+Early. Everything below works and is tested, but against sample data and stand-ins: the source adapters have not yet run against live accounts, and chunking and search by meaning have not yet run with the real model.
 
 Not built yet: the Research app, lecture and call transcripts, and one vault note per chunk.
 
@@ -53,22 +53,21 @@ uv run engram sync
 pond: 212 new or changed
 safari-tabs: 14 new or changed
 craft: skipped (set ENGRAM_CRAFT_URL)
-chunks: 187 new, 112 items waiting
+chunks: 187 new
 vectors: 187 new
 ```
 
 `sync` pulls from every source, cuts new items into chunks, and indexes the chunks for search by meaning. A stage that is not set up is skipped, and the line says what it needs. Syncing again only does what is new.
 
-Chunking needs two things:
+Chunking needs your goals, in `~/.engram/goals.md`, one per line. Chunks are tied to these, so write them first.
 
-- **Your goals**, in `~/.engram/goals.md`, one per line. Chunks are tied to these, so write them first.
-- **Access to Claude.** Sign in once:
+No step writes text or calls a hosted model. Each item is split where its structure breaks (headings, paragraphs, sentences) into pieces of about a paragraph, with [chonkie](https://github.com/chonkie-inc/chonkie). A static embedding model, [blink-8M](https://github.com/MinishLab/model2vec), then does the rest for each piece:
 
-  ```bash
-  ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
-  ```
+- **Title and gist:** the sentences closest in meaning to the piece as a whole, in their own words.
+- **Goal:** the goal the piece is most like, if it is like enough.
+- **Question:** for a piece that serves a goal, its title with the key word blanked out.
 
-Each item is one request to Claude, so a run cuts at most 100 items; the rest wait for the next run. Change that with `--chunk-limit`. An item is cut once, when it is first seen: items under 100 characters (a bare tab title, say) or too long for one request are left as they are, and later edits to an item do not change its chunks. The model is `claude-opus-5-6`; set `ENGRAM_MODEL` to use another. Indexing runs on your machine and downloads a small model (`bge-small`) the first time.
+The model is about 30 MB, is downloaded the first time it is needed, and runs on any CPU. An item is cut once, when it is first seen: items under 100 characters (a bare tab title, say) are left as they are, and later edits to an item or to your goals do not change its chunks.
 
 To keep syncing, run `watch`. It syncs when the Pond library changes, and every 30 minutes for the other sources:
 
@@ -120,7 +119,6 @@ It asks each question that is due, shows the answer when you press Enter, and as
 |---|---|---|
 | `ENGRAM_DB` | `~/.engram/engram.db` | The database file (also `--db`) |
 | `ENGRAM_GOALS` | `~/.engram/goals.md` | Your goals (also `--goals`) |
-| `ENGRAM_MODEL` | `claude-opus-5-6` | The Claude model that cuts chunks |
 | `ENGRAM_VAULT` | none | The vault `digest` writes into (also `--vault`) |
 
 ## Sources

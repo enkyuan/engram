@@ -55,6 +55,5 @@ class Chunk:
     title: str
     gist: str
     goal: str | None
-    why: str | None
     question: str | None
     created_at: datetime

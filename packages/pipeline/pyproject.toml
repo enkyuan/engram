@@ -4,11 +4,10 @@ version = "0.1.0"
 description = "What happens to items after capture: chunks, vectors, digests and reviews."
 requires-python = ">=3.13"
 dependencies = [
-    "anthropic>=2.25.0",
+    "chonkie>=2.0.0",
     "engram-core",
-    "fastembed>=0.10.1",
     "fsrs>=6.3.5",
-    "pydantic>=2.14.4",
+    "model2vec>=0.13.0",
 ]
 
 [tool.uv.sources]
