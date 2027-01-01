@@ -1,0 +1,29 @@
+# Runs on Avrea CI (https://docs.avrea.com/avrea-ci/), not GitHub Actions.
+# `make check` is the same gate locally; `-j` runs its five checks side by side.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: avrea-ubuntu-24.04-2-vcpu
+    # A hard limit. Make the checks faster instead of raising it; only a maintainer may.
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v7
+      # Packages come from Avrea's PyPI mirror next to the runner, so there is no cache to restore.
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: false
+      - run: uv sync --locked
+      - run: make -j --output-sync=target check

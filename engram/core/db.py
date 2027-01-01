@@ -57,15 +57,21 @@ def connect(path: Path) -> sqlite3.Connection:
     sqlite_vec.load(conn)
     conn.enable_load_extension(False)
     conn.execute("PRAGMA foreign_keys = ON")
-    # A word index made before stemming is dropped here and rebuilt from the items below.
+    schema = resources.files("engram.core").joinpath("schema.sql").read_text()
     made = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'items_fts'").fetchone()
-    unstemmed = made is not None and "porter" not in made["sql"]
-    if unstemmed:
-        conn.execute("DROP TABLE items_fts")
-    conn.executescript(resources.files("engram.core").joinpath("schema.sql").read_text())
-    if unstemmed:
-        with conn:
-            conn.execute("INSERT INTO items_fts (items_fts) VALUES ('rebuild')")
+    if made is not None and "porter" not in made["sql"]:
+        # A word index made before stemming is replaced and refilled from the items. It is
+        # one transaction, so an upgrade that is cut short leaves the old index in place.
+        schema = (
+            "BEGIN IMMEDIATE; DROP TABLE IF EXISTS items_fts;"
+            f"{schema}"
+            "INSERT INTO items_fts (items_fts) VALUES ('rebuild'); COMMIT;"
+        )
+    try:
+        conn.executescript(schema)
+    except sqlite3.Error:
+        conn.close()
+        raise
     return conn
 
 

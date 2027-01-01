@@ -40,7 +40,11 @@ class CrossEncoder:
             "input_ids": np.array([pair.ids for pair in pairs], dtype=np.int64),
             "attention_mask": np.array([pair.attention_mask for pair in pairs], dtype=np.int64),
         }
-        [logits] = session.run(None, inputs)
+        try:
+            [logits] = session.run(None, inputs)
+        except Exception as error:
+            # ONNX Runtime raises its own errors when a run fails, such as out of memory.
+            raise NotConfiguredError(f"the {MODEL} model could not run ({error})") from error
         return logits.reshape(-1).tolist()
 
     def _load(self):

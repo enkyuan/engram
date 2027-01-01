@@ -78,7 +78,7 @@ def search(
     source: Annotated[str | None, typer.Option(help="Only items from this source.")] = None,
     days: Annotated[int | None, typer.Option(help="Only items captured in the last DAYS.")] = None,
     goal: Annotated[str | None, typer.Option(help="Only items that serve this goal.")] = None,
-    limit: Annotated[int, typer.Option(help="The most results to show.")] = 10,
+    limit: Annotated[int, typer.Option(ge=1, help="The most results to show.")] = 10,
     as_json: Annotated[
         bool, typer.Option("--json", help="Print one JSON document, for another program.")
     ] = False,
@@ -111,7 +111,7 @@ def search(
     for step in found.skipped:
         typer.echo(f"Left out: {step}", err=True)
     for hit in found.hits:
-        typer.echo(f"{hit.item.source}\t{hit.item.url or '-'}\t{hit.excerpt[:80]}")
+        typer.echo(f"{hit.item.source}\t{hit.item.url or '-'}\t{hit.excerpt}")
 
 
 @app.command()

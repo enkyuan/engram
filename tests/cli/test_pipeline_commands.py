@@ -9,6 +9,7 @@ import pytest
 from typer.testing import CliRunner
 
 from engram import adapters, cli
+from engram.core import db
 from engram.core.errors import NotConfiguredError
 from engram.core.models import Item
 
@@ -78,7 +79,8 @@ def test_search_finds_an_item_by_its_words_and_shows_where_they_are(db_path: Pat
 
     assert result.output == (
         "notes\thttps://example.com/spacing\t"
-        "Spaced reviews beat cramming. Reviews spread over days are remembered longer tha\n"
+        "Spaced reviews beat cramming. Reviews spread over days are remembered "
+        "longer than the same reviews in one sitting.\n"
     )
 
 
@@ -91,16 +93,32 @@ def test_search_finds_an_item_by_meaning_when_no_word_matches(db_path: Path) -> 
 def test_search_can_have_a_local_model_reorder_the_results(
     db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    class Reader:
+    class PrefersTheNightBefore:
         def score(self, query: str, passages: Sequence[str]) -> list[float]:
-            return [float(len(passage)) for passage in passages]
+            return [2.0 if "night" in passage else 1.0 for passage in passages]
 
-    monkeypatch.setattr(cli.rerank, "CrossEncoder", Reader)
+    late = Item.capture(
+        source="late",
+        url="https://example.com/night",
+        text="Cramming the night before feels productive.",
+        captured_at=NOW,
+        method="test",
+    )
+    with closing(db.connect(db_path)) as conn:
+        db.upsert_items(conn, [late])
+    monkeypatch.setattr(cli.rerank, "CrossEncoder", PrefersTheNightBefore)
 
-    result = runner.invoke(cli.app, ["search", "--rerank", "cramming"])
+    merged = runner.invoke(cli.app, ["search", "cramming"])
+    reranked = runner.invoke(cli.app, ["search", "--rerank", "cramming"])
 
-    assert result.exit_code == 0
-    assert result.output.count("\n") == 1
+    assert [line.split("\t")[0] for line in merged.output.splitlines()] == ["notes", "late"]
+    assert [line.split("\t")[0] for line in reranked.output.splitlines()] == ["late", "notes"]
+
+
+def test_search_refuses_a_limit_below_one(db_path: Path) -> None:
+    result = runner.invoke(cli.app, ["search", "--limit", "0", "cramming"])
+
+    assert result.exit_code == 2
 
 
 def test_search_says_which_step_it_left_out_and_still_answers(
