@@ -171,15 +171,15 @@ uv run engram login
 
 ## Adding a source
 
-A source is one module in `packages/adapters/src/engram_adapters/` with a class that has a `source` name and a `fetch` method. This one reads a folder of Markdown notes:
+A source is one module in `engram/adapters/` with a class that has a `source` name and a `fetch` method. This one reads a folder of Markdown notes:
 
 ```python
-# packages/adapters/src/engram_adapters/notes.py
+# engram/adapters/notes.py
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 
-from engram_core.models import Item
+from engram.core.models import Item
 
 
 class Notes:
@@ -199,25 +199,25 @@ class Notes:
             )
 ```
 
-Register it in `packages/adapters/src/engram_adapters/__init__.py`: import `Path` and `Notes` there, then add `Notes(Path.home() / "notes")` to `ADAPTERS`.
+Register it in `engram/adapters/__init__.py`: import `Path` and `Notes` there, then add `Notes(Path.home() / "notes")` to `ADAPTERS`.
 
-`Item.capture` works out the item's id and content hash, so every source is deduplicated the same way. `fetch` can yield everything each time; the store skips what it has already seen. `since` is when this source's newest stored item was captured, for sources that can ask for changes only. Raise `NotConfiguredError` (from `engram_core.errors`) when a source is not set up, and `sync` will report it and move on.
+`Item.capture` works out the item's id and content hash, so every source is deduplicated the same way. `fetch` can yield everything each time; the store skips what it has already seen. `since` is when this source's newest stored item was captured, for sources that can ask for changes only. Raise `NotConfiguredError` (from `engram.core.errors`) when a source is not set up, and `sync` will report it and move on.
 
 ## Layout
 
-A uv workspace: `apps/` holds what you run, `packages/` holds what they share.
+One Python package, `engram`, with its tests beside it.
 
 ```
-apps/
-  cli/          the `engram` command
-  web/          a Laravel app that serves engram's search as JSON (PHP, outside the uv workspace)
-packages/
+engram/
+  cli.py        the `engram` command
   adapters/     one module per source
   pipeline/     what happens after capture: chunks, vectors, search, digests, reviews
   core/         the models, dedupe rules and the SQLite store
+tests/          one folder per part of the package
+apps/
+  web/          a Laravel app that serves engram's search as JSON (PHP, with its own tools)
+pyproject.toml  dependencies and every check's settings
 ```
-
-Each member keeps its code in `src/` and its tests in `tests/`.
 
 ## Development
 
@@ -231,8 +231,8 @@ This runs everything CI runs: formatting and lint (ruff), types (ty), import bou
 
 The checks enforce a few rules:
 
-- Imports point one way: `engram_cli` → `engram_adapters` and `engram_pipeline` → `engram_core`. Adapters and the pipeline do not import each other.
-- Python modules are `snake_case`; workspace members are `kebab-case`.
-- Tests live in `tests/` and are named `test_*.py`. Nothing test-shaped goes in `src/`.
+- Imports point one way: `engram.cli` → `engram.adapters` and `engram.pipeline` → `engram.core`. Adapters and the pipeline do not import each other.
+- Python modules and their folders are `snake_case`.
+- Tests live in `tests/` and are named `test_*.py`. Nothing test-shaped goes in `engram/`.
 
-To add a workspace member, give it its own `pyproject.toml`, `src/` and `tests/`, then add it to `root_packages` and `layers` in the root `pyproject.toml`.
+To add a part to the package, give it a folder in `engram/` and one in `tests/`, then add it to `layers` in `pyproject.toml`.

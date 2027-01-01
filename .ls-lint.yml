@@ -8,12 +8,6 @@ ls:
   .yml: kebab-case
   .md: SCREAMING_SNAKE_CASE | kebab-case
 
-  # Workspace members are short, lowercase, single-purpose names.
-  apps:
-    .dir: kebab-case
-  packages:
-    .dir: kebab-case
-
   # The Laravel app follows Laravel's own names: classes and their folders are PascalCase
   # (`app` and `tests` themselves are why snake_case is allowed there too).
   apps/web:
@@ -22,14 +16,15 @@ ls:
     .dir: snake_case | PascalCase
     .php: PascalCase
 
-  # Tests live beside `src` and are named for what they test.
-  "{apps,packages}/*/tests":
-    .py: regex:(test_[a-z0-9_]+|conftest)
-
-  # Inside `src`: importable snake_case names only, and nothing test-shaped.
-  "{apps,packages}/*/src/**":
+  # The package: importable snake_case names only, and nothing test-shaped.
+  engram:
     .dir: regex:!(tests?|.*[^a-z0-9_].*)
     .py: regex:!(test_.*|.*_test|[0-9].*|.*[^a-z0-9_].*)
+
+  # Tests live beside the package, in a folder per part, named for what they test.
+  tests:
+    .dir: snake_case
+    .py: regex:(test_[a-z0-9_]+|conftest)
 
 ignore:
   - .git

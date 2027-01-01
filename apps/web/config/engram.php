@@ -4,7 +4,7 @@ return [
 
     /*
     | The engram command, as the words of a command line, and the folder it
-    | is run in. From the repository root, `uv run engram` finds the workspace.
+    | is run in. From the repository root, `uv run engram` finds the project.
     */
 
     'command' => explode(' ', env('ENGRAM_COMMAND', 'uv run engram')),

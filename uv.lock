@@ -8,15 +8,6 @@ resolution-markers = [
     "python_full_version < '3.14'",
 ]
 
-[manifest]
-members = [
-    "engram",
-    "engram-adapters",
-    "engram-cli",
-    "engram-core",
-    "engram-pipeline",
-]
-
 [[package]]
 name = "annotated-doc"
 version = "0.0.7"
@@ -345,12 +336,20 @@ wheels = [
 [[package]]
 name = "engram"
 version = "0.1.0"
-source = { virtual = "." }
+source = { editable = "." }
 dependencies = [
-    { name = "engram-adapters" },
-    { name = "engram-cli" },
-    { name = "engram-core" },
-    { name = "engram-pipeline" },
+    { name = "chonkie" },
+    { name = "fsrs" },
+    { name = "google-auth-oauthlib" },
+    { name = "httpx" },
+    { name = "huggingface-hub" },
+    { name = "model2vec" },
+    { name = "numpy" },
+    { name = "onnxruntime" },
+    { name = "sqlite-vec" },
+    { name = "tokenizers" },
+    { name = "typer" },
+    { name = "watchfiles" },
 ]
 
 [package.dev-dependencies]
@@ -363,10 +362,18 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "engram-adapters", editable = "packages/adapters" },
-    { name = "engram-cli", editable = "apps/cli" },
-    { name = "engram-core", editable = "packages/core" },
-    { name = "engram-pipeline", editable = "packages/pipeline" },
+    { name = "chonkie", specifier = ">=2.0.0" },
+    { name = "fsrs", specifier = ">=6.3.5" },
+    { name = "google-auth-oauthlib", specifier = ">=1.6.0" },
+    { name = "httpx", specifier = ">=0.29.0" },
+    { name = "huggingface-hub", specifier = ">=2.9.0" },
+    { name = "model2vec", specifier = ">=0.13.0" },
+    { name = "numpy", specifier = ">=2.6.0" },
+    { name = "onnxruntime", specifier = ">=1.32.0" },
+    { name = "sqlite-vec", specifier = ">=0.1.9" },
+    { name = "tokenizers", specifier = ">=0.23.3" },
+    { name = "typer", specifier = ">=0.35" },
+    { name = "watchfiles", specifier = ">=1.3.0" },
 ]
 
 [package.metadata.requires-dev]
@@ -375,82 +382,6 @@ dev = [
     { name = "pytest", specifier = ">=9.2" },
     { name = "ruff", specifier = ">=0.17" },
     { name = "ty", specifier = ">=1.5" },
-]
-
-[[package]]
-name = "engram-adapters"
-version = "0.1.0"
-source = { editable = "packages/adapters" }
-dependencies = [
-    { name = "engram-core" },
-    { name = "google-auth-oauthlib" },
-    { name = "httpx" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "engram-core", editable = "packages/core" },
-    { name = "google-auth-oauthlib", specifier = ">=1.6.0" },
-    { name = "httpx", specifier = ">=0.29.0" },
-]
-
-[[package]]
-name = "engram-cli"
-version = "0.1.0"
-source = { editable = "apps/cli" }
-dependencies = [
-    { name = "engram-adapters" },
-    { name = "engram-core" },
-    { name = "engram-pipeline" },
-    { name = "typer" },
-    { name = "watchfiles" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "engram-adapters", editable = "packages/adapters" },
-    { name = "engram-core", editable = "packages/core" },
-    { name = "engram-pipeline", editable = "packages/pipeline" },
-    { name = "typer", specifier = ">=0.35" },
-    { name = "watchfiles", specifier = ">=1.3.0" },
-]
-
-[[package]]
-name = "engram-core"
-version = "0.1.0"
-source = { editable = "packages/core" }
-dependencies = [
-    { name = "sqlite-vec" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "sqlite-vec", specifier = ">=0.1.9" }]
-
-[[package]]
-name = "engram-pipeline"
-version = "0.1.0"
-source = { editable = "packages/pipeline" }
-dependencies = [
-    { name = "chonkie" },
-    { name = "engram-core" },
-    { name = "fsrs" },
-    { name = "huggingface-hub" },
-    { name = "model2vec" },
-    { name = "numpy" },
-    { name = "onnxruntime" },
-    { name = "tokenizers" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "chonkie", specifier = ">=2.0.0" },
-    { name = "engram-core", editable = "packages/core" },
-    { name = "fsrs", specifier = ">=6.3.5" },
-    { name = "huggingface-hub", specifier = ">=2.9.0" },
-    { name = "model2vec", specifier = ">=0.13.0" },
-    { name = "numpy", specifier = ">=2.6.0" },
-    { name = "onnxruntime", specifier = ">=1.32.0" },
-    { name = "tokenizers", specifier = ">=0.23.3" },
 ]
 
 [[package]]
