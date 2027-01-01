@@ -1,4 +1,4 @@
-"""Turn text into vectors on this machine, and find chunks by meaning."""
+"""Turn text into vectors on this machine."""
 
 import math
 import sqlite3
@@ -7,7 +7,6 @@ from typing import Protocol
 
 from engram_core import chunks
 from engram_core.errors import NotConfiguredError
-from engram_core.models import Chunk
 
 MODEL = "minishlab/blink-8M"  # 256 dimensions, matching the chunk_vectors table
 
@@ -56,11 +55,3 @@ def embed_new(conn: sqlite3.Connection, embedder: Embedder) -> int:
     vectors = embedder.encode([f"{chunk.title}\n{chunk.gist}" for chunk in waiting])
     chunks.save_vectors(conn, zip((chunk.id for chunk in waiting), vectors, strict=True))
     return len(waiting)
-
-
-def search(conn: sqlite3.Connection, query: str, embedder: Embedder, limit: int) -> list[Chunk]:
-    """Return the chunks closest in meaning to `query`, closest first."""
-    if not query.strip():
-        return []
-    [vector] = embedder.encode([query])
-    return chunks.nearest(conn, vector, limit)

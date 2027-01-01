@@ -30,9 +30,10 @@ BEGIN
     VALUES (old.id, old.content_hash, old.text, old.captured_at);
 END;
 
--- Full-text index over the current text, kept in step by triggers.
+-- Full-text index over the current text, kept in step by triggers. Words are
+-- stemmed, so "reviews" and "reviewing" both find "review".
 CREATE VIRTUAL TABLE IF NOT EXISTS items_fts
-USING fts5 (text, content = 'items', content_rowid = 'pk');
+USING fts5 (text, content = 'items', content_rowid = 'pk', tokenize = 'porter unicode61');
 
 CREATE TRIGGER IF NOT EXISTS items_fts_insert
 AFTER INSERT ON items

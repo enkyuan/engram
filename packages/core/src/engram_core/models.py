@@ -1,4 +1,4 @@
-"""The shapes everything else passes around: captured items and the chunks cut from them."""
+"""The shapes everything else passes around: items, the chunks cut from them, and search results."""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -57,3 +57,23 @@ class Chunk:
     goal: str | None
     question: str | None
     created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class Hit:
+    """One search result: an item and the passage of it that matched."""
+
+    item: Item
+    excerpt: str
+
+
+@dataclass(frozen=True, slots=True)
+class Scope:
+    """Which items a search may return. A field left as None allows everything."""
+
+    source: str | None = None
+    since: datetime | None = None
+    goal: str | None = None
+
+
+EVERYTHING = Scope()

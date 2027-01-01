@@ -1,6 +1,6 @@
 import json
 import sqlite3
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 
 import engram_adapters
 from engram_cli import main
+from engram_core.errors import NotConfiguredError
 from engram_core.models import Item
 
 runner = CliRunner()
@@ -73,10 +74,80 @@ def test_a_second_sync_makes_nothing_new(db_path: Path) -> None:
     assert "vectors: 0 new" in result.output
 
 
-def test_search_by_meaning_lists_chunks(db_path: Path) -> None:
-    result = runner.invoke(main.app, ["search", "--meaning", "how should I study?"])
+def test_search_finds_an_item_by_its_words_and_shows_where_they_are(db_path: Path) -> None:
+    result = runner.invoke(main.app, ["search", "crammed"])
 
-    assert result.output == "notes\thttps://example.com/spacing\tSpaced reviews beat cramming.\n"
+    assert result.output == (
+        "notes\thttps://example.com/spacing\t"
+        "Spaced reviews beat cramming. Reviews spread over days are remembered longer tha\n"
+    )
+
+
+def test_search_finds_an_item_by_meaning_when_no_word_matches(db_path: Path) -> None:
+    result = runner.invoke(main.app, ["search", "how should I study?"])
+
+    assert result.output.startswith("notes\thttps://example.com/spacing\tSpaced reviews beat")
+
+
+def test_search_can_have_a_local_model_reorder_the_results(
+    db_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Reader:
+        def score(self, query: str, passages: Sequence[str]) -> list[float]:
+            return [float(len(passage)) for passage in passages]
+
+    monkeypatch.setattr(main.rerank, "CrossEncoder", Reader)
+
+    result = runner.invoke(main.app, ["search", "--rerank", "cramming"])
+
+    assert result.exit_code == 0
+    assert result.output.count("\n") == 1
+
+
+def test_search_says_which_step_it_left_out_and_still_answers(
+    db_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Offline:
+        def score(self, query: str, passages: Sequence[str]) -> list[float]:
+            raise NotConfiguredError("no network")
+
+    monkeypatch.setattr(main.rerank, "CrossEncoder", Offline)
+
+    result = runner.invoke(main.app, ["search", "--rerank", "cramming"])
+
+    assert result.exit_code == 0
+    assert "Left out: reranking (no network)" in result.stderr
+    assert result.stdout.startswith("notes\t")
+
+
+def test_search_can_be_narrowed_to_a_source_recent_days_and_a_goal(db_path: Path) -> None:
+    def found(*narrowed: str) -> int:
+        return runner.invoke(main.app, ["search", "cramming", *narrowed]).output.count("\n")
+
+    assert found() == 1
+    assert found("--source", "notes", "--days", "1", "--goal", "Learn faster") == 1
+    assert found("--source", "pond") == 0
+    assert found("--days", "0") == 0
+    assert found("--goal", "Another goal") == 0
+
+
+def test_search_can_answer_another_program_in_json(db_path: Path) -> None:
+    result = runner.invoke(main.app, ["search", "--json", "--", "-cramming"])
+
+    assert json.loads(result.stdout) == {
+        "hits": [
+            {
+                "source": "notes",
+                "url": "https://example.com/spacing",
+                "captured_at": NOW.isoformat(),
+                "excerpt": (
+                    "Spaced reviews beat cramming. Reviews spread over days are remembered "
+                    "longer than the same reviews in one sitting."
+                ),
+            }
+        ],
+        "skipped": [],
+    }
 
 
 def test_digest_prints_recent_chunks_under_their_goal(db_path: Path) -> None:

@@ -17,7 +17,7 @@ Three ideas hold it together:
 
 ## Status
 
-Early. Everything below works and is tested, but against sample data and stand-ins: the source adapters have not yet run against live accounts, and the real model has only cut and searched a handful of sample passages.
+Early. Everything below works and is tested, but against sample data and stand-ins: the source adapters have not yet run against live accounts, and the real models have only cut, searched and reranked a handful of sample passages.
 
 Not built yet: the Research app, lecture and call transcripts, and one vault note per chunk.
 
@@ -80,23 +80,31 @@ uv run engram watch
 
 ### Search
 
-By word, over everything stored. A result must contain every word of the query:
+One ranked list, from two searches merged together: by word over everything stored, and by meaning over chunks.
 
 ```bash
-uv run engram search "spaced repetition"
+uv run engram search "how do I stop forgetting what I read?"
 ```
 
 ```
 pond	https://x.com/someone/status/1234567890	Spaced repetition works because forgetting is predictable.
 ```
 
-By meaning, over chunks:
+Each result is the source, the URL and the passage that matched, separated by tabs.
+
+- **By word** ranks with BM25. Any word of the query can match, in any of its forms ("reviews" finds "review"), and the most common words ("the", "of") are ignored.
+- **By meaning** compares the query with each chunk's title and gist, and leaves out chunks that are not close.
+- **Merging** favours items found both ways (reciprocal rank fusion).
+
+Add `--rerank` to have a second local model read the best 30 results, put them in its own order and drop the ones it judges beside the point:
 
 ```bash
-uv run engram search --meaning "how do I stop forgetting what I read?"
+uv run engram search --rerank "how do I stop forgetting what I read?"
 ```
 
-Each result is the source, the URL, and the start of the text or the chunk's title, separated by tabs.
+The reranker is [gte-reranker-modernbert-base](https://huggingface.co/Alibaba-NLP/gte-reranker-modernbert-base), a cross-encoder: it reads the query and a passage together, which is what the static model cannot do. It is slower (about a second a search on a four-core CPU) and is a 600 MB download the first time. It runs on your machine like everything else.
+
+`--source`, `--days` and `--goal` narrow the search, and `--json` prints the results as one JSON document for another program to read.
 
 ### Digest
 
@@ -184,7 +192,7 @@ apps/
   cli/          the `engram` command
 packages/
   adapters/     one module per source
-  pipeline/     what happens after capture: chunks, vectors, digests, reviews
+  pipeline/     what happens after capture: chunks, vectors, search, digests, reviews
   core/         the models, dedupe rules and the SQLite store
 ```
 

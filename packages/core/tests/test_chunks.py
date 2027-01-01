@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from engram_core import cards, chunks, db
-from engram_core.models import Chunk, Item
+from engram_core.models import Chunk, Item, Scope
 
 NOW = datetime(2027, 1, 1, 12, tzinfo=UTC)
 
@@ -104,6 +104,27 @@ def test_nearest_returns_the_closest_chunks_first(conn: sqlite3.Connection) -> N
     found = chunks.nearest(conn, vector(1.0), limit=2)
 
     assert [chunk.id for chunk in found] == ["near", "mid"]
+    assert [chunk.id for chunk in chunks.nearest(conn, vector(1.0), 3, min_likeness=0.9)] == [
+        "near"
+    ]
+
+
+def test_nearest_can_be_narrowed_to_a_goal_a_source_and_recent_items(
+    conn: sqlite3.Connection,
+) -> None:
+    item = an_item()
+    db.upsert_items(conn, [item])
+    aimless = Chunk("aimless", item, "A title", "A gist", None, None, NOW)
+    chunks.save_chunks(conn, item, [a_chunk(item, "aimed"), aimless])
+    chunks.save_vectors(conn, [("aimed", vector(0.6, 0.8)), ("aimless", vector(1.0))])
+
+    def found(scope: Scope) -> list[str]:
+        return [chunk.id for chunk in chunks.nearest(conn, vector(1.0), 5, scope)]
+
+    assert found(Scope(goal="Learn faster")) == ["aimed"]
+    assert found(Scope(source="test")) == ["aimless", "aimed"]
+    assert found(Scope(source="elsewhere")) == []
+    assert found(Scope(since=NOW + timedelta(days=1))) == []
 
 
 def test_only_chunks_with_a_question_come_up_for_review(conn: sqlite3.Connection) -> None:
