@@ -25,6 +25,26 @@ ON CONFLICT (id) DO UPDATE SET
 WHERE items.content_hash != excluded.content_hash
 """
 
+# Pond saves with no URL used to be identified by their text, so an edited save became a
+# second item beside the first. They are identified by Pond's own id now. The rows stored
+# under the old ids are removed, with everything cut from them; the next sync stores each
+# save again. No other source had such items.
+_TEXT_KEYED = "SELECT id FROM items WHERE source = 'pond' AND url IS NULL"
+_TEXT_KEYED_CHUNKS = f"SELECT id FROM chunks WHERE item_id IN ({_TEXT_KEYED})"
+_DROP_TEXT_KEYED = (
+    f"DELETE FROM reviews WHERE chunk_id IN ({_TEXT_KEYED_CHUNKS})",
+    f"DELETE FROM cards WHERE chunk_id IN ({_TEXT_KEYED_CHUNKS})",
+    f"DELETE FROM chunk_vectors WHERE chunk_id IN ({_TEXT_KEYED_CHUNKS})",
+    f"DELETE FROM chunks WHERE item_id IN ({_TEXT_KEYED})",
+    f"DELETE FROM chunked_items WHERE item_id IN ({_TEXT_KEYED})",
+    f"DELETE FROM item_versions WHERE id IN ({_TEXT_KEYED})",
+    "DELETE FROM items WHERE source = 'pond' AND url IS NULL",
+)
+
+# Changes to rows already stored, each run once: the database's `user_version` counts
+# how many of these it has had.
+_UPGRADES = (_DROP_TEXT_KEYED,)
+
 # Scoped queries share these named parameters; see `scope_params`.
 _SEARCH = """
 SELECT items.id, items.source, items.url, items.content_hash, items.text,
@@ -69,10 +89,27 @@ def connect(path: Path) -> sqlite3.Connection:
         )
     try:
         conn.executescript(schema)
+        _upgrade(conn)
     except sqlite3.Error:
         conn.close()
         raise
     return conn
+
+
+def _upgrade(conn: sqlite3.Connection) -> None:
+    """Run the upgrades this database has not had, in one transaction with their count."""
+    (done,) = conn.execute("PRAGMA user_version").fetchone()
+    if done >= len(_UPGRADES):
+        return
+    with conn:
+        # The count is read again under the write lock, so two processes opening the
+        # database together never run the same upgrade twice.
+        conn.execute("BEGIN IMMEDIATE")
+        (done,) = conn.execute("PRAGMA user_version").fetchone()
+        for number, statements in enumerate(_UPGRADES[done:], start=done + 1):
+            for statement in statements:
+                conn.execute(statement)
+            conn.execute(f"PRAGMA user_version = {number}")
 
 
 def upsert_items(conn: sqlite3.Connection, items: Iterable[Item]) -> int:

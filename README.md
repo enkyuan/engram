@@ -201,7 +201,7 @@ class Notes:
 
 Register it in `src/adapters/__init__.py`: import `Path` and `Notes` there, then add `Notes(Path.home() / "notes")` to `ADAPTERS`.
 
-`Item.capture` works out the item's id and content hash, so every source is deduplicated the same way. `fetch` can yield everything each time; the store skips what it has already seen. `since` is when this source's newest stored item was captured, for sources that can ask for changes only. Raise `NotConfiguredError` (from `engram.core.errors`) when a source is not set up, and `sync` will report it and move on.
+`Item.capture` works out the item's id and content hash, so every source is deduplicated the same way. An item is identified by its URL; pass `key=` with the source's own id when it has one, so that a thing with no URL stays one item when it is edited (without either, it is identified by its text). `fetch` can yield everything each time; the store skips what it has already seen. `since` is when this source's newest stored item was captured, for sources that can ask for changes only. Raise `NotConfiguredError` (from `engram.core.errors`) when a source is not set up, and `sync` will report it and move on.
 
 ## Layout
 
