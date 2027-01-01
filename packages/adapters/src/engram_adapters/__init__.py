@@ -1,6 +1,7 @@
 """Source adapters: one module per source, each turning that source into Items."""
 
 from engram_adapters.base import Adapter
+from engram_adapters.pond import Pond
 
 # The adapters `engram sync` runs, in order. Register each new source here.
-ADAPTERS: tuple[Adapter, ...] = ()
+ADAPTERS: tuple[Adapter, ...] = (Pond(),)
