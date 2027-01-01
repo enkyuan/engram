@@ -3,7 +3,7 @@
 import sqlite3
 from collections.abc import Iterable
 from dataclasses import asdict
-from datetime import datetime
+from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
 
@@ -51,9 +51,17 @@ def upsert_items(conn: sqlite3.Connection, items: Iterable[Item]) -> int:
     changed = 0
     with conn:
         for item in items:
-            row = asdict(item) | {"captured_at": item.captured_at.isoformat()}
+            row = asdict(item) | {"captured_at": item.captured_at.astimezone(UTC).isoformat()}
             changed += conn.execute(_UPSERT, row).rowcount
     return changed
+
+
+def latest_capture(conn: sqlite3.Connection, source: str) -> datetime | None:
+    """Return when the newest stored item from `source` was captured, if there is one."""
+    (latest,) = conn.execute(
+        "SELECT max(captured_at) FROM items WHERE source = ?", (source,)
+    ).fetchone()
+    return datetime.fromisoformat(latest) if latest else None
 
 
 def search(conn: sqlite3.Connection, query: str, limit: int = 10) -> list[Item]:

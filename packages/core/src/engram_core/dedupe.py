@@ -36,7 +36,11 @@ def content_hash(text: str) -> str:
     return hashlib.sha256(normalized.encode()).hexdigest()
 
 
-def item_id(url: str | None, digest: str) -> str:
-    """Derive a stable id from the canonical URL, or from the content when there is none."""
+def item_id(source: str, url: str | None, digest: str) -> str:
+    """Derive a stable id from the source and the canonical URL, or the content without one.
+
+    The source is part of the id because two sources capture different text for
+    the same URL; sharing one row would have them overwrite each other on every sync.
+    """
     key = canonical_url(url) if url else digest
-    return hashlib.sha256(key.encode()).hexdigest()[:16]
+    return hashlib.sha256(f"{source}\n{key}".encode()).hexdigest()[:16]

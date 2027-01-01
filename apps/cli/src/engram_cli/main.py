@@ -7,7 +7,9 @@ from typing import Annotated
 import typer
 
 import engram_adapters
+from engram_adapters import gdocs
 from engram_core import db
+from engram_core.errors import NotConfiguredError
 
 app = typer.Typer(help="The attic for the mind.", no_args_is_help=True)
 
@@ -18,14 +20,34 @@ DbPath = Annotated[Path, typer.Option("--db", envvar="ENGRAM_DB", help="The SQLi
 
 @app.command()
 def sync(db_path: DbPath = DEFAULT_DB) -> None:
-    """Pull items from every registered source. Safe to rerun."""
-    if not engram_adapters.ADAPTERS:
-        typer.echo("No adapters are registered yet.")
-        return
+    """Pull items from every source that is set up. Safe to rerun."""
+    failed = False
     with closing(db.connect(db_path)) as conn:
         for adapter in engram_adapters.ADAPTERS:
-            changed = db.upsert_items(conn, adapter.fetch())
-            typer.echo(f"{adapter.source}: {changed} new or changed")
+            since = db.latest_capture(conn, adapter.source)
+            try:
+                changed = db.upsert_items(conn, adapter.fetch(since))
+            except NotConfiguredError as reason:
+                typer.echo(f"{adapter.source}: skipped ({reason})")
+            except Exception as error:
+                # One source failing (a network error, say) must not stop the others.
+                failed = True
+                typer.echo(f"{adapter.source}: failed ({error})")
+            else:
+                typer.echo(f"{adapter.source}: {changed} new or changed")
+    if failed:
+        raise typer.Exit(1)
+
+
+@app.command()
+def login() -> None:
+    """Sign in to Google, once, so Google Docs can be synced."""
+    try:
+        gdocs.login()
+    except NotConfiguredError as reason:
+        typer.echo(f"Cannot sign in: {reason}")
+        raise typer.Exit(1) from reason
+    typer.echo("Signed in to Google.")
 
 
 @app.command()

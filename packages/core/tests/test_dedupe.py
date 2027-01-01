@@ -33,15 +33,25 @@ def test_content_hash_ignores_whitespace_and_unicode_form() -> None:
     assert content_hash("one") != content_hash("two")
 
 
-def test_same_url_from_two_sources_is_one_item() -> None:
-    bookmark = Item.capture(
+def test_one_source_seeing_a_url_twice_is_one_item() -> None:
+    first = Item.capture(
         source="pond", url="https://example.com/a/", text="x", captured_at=NOW, method="folder"
     )
-    tab = Item.capture(
-        source="safari", url="https://example.com/a#top", text="y", captured_at=NOW, method="api"
+    edited = Item.capture(
+        source="pond", url="https://example.com/a#top", text="y", captured_at=NOW, method="folder"
     )
-    assert bookmark.id == tab.id
-    assert bookmark.content_hash != tab.content_hash
+    assert first.id == edited.id
+    assert first.content_hash != edited.content_hash
+
+
+def test_two_sources_seeing_one_url_stay_separate() -> None:
+    bookmark = Item.capture(
+        source="pond", url="https://example.com/a", text="x", captured_at=NOW, method="folder"
+    )
+    tab = Item.capture(
+        source="safari", url="https://example.com/a", text="x", captured_at=NOW, method="tabs"
+    )
+    assert bookmark.id != tab.id
 
 
 def test_items_without_a_url_are_identified_by_content() -> None:
